@@ -81,7 +81,7 @@
     "doiuse": "6.0.6",
     "esbuild": "0.28.2",
     "eslint-plugin-obsidianmd": "0.6.0",
-    "postcss": "8.5.33",
+    "postcss": "8.5.34",
     "typescript-eslint": "8.72.2"
   },
   "peerDependencies": {
