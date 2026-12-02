@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { closeCommandIds, commandDeclinedMessage, commandNotFoundMessage, toPlaywrightKeys } from "./commands.js";
+import { closeCommandIds, commandDeclinedMessage, commandNotFoundMessage, paletteEntryLabel, paletteEntryMatches, toPlaywrightKeys } from "./commands.js";
 
 const IDS = ["editor:toggle-bold", "editor:toggle-italics", "app:open-settings", "my-plugin:late-command", "my-plugin:ping", "other:ping"];
 
@@ -73,5 +73,32 @@ describe("toPlaywrightKeys", () => {
     it("refuses an empty combination", () => {
         expect(() => toPlaywrightKeys("")).toThrow("press() needs a key");
         expect(() => toPlaywrightKeys("  ")).toThrow("press() needs a key");
+    });
+});
+
+describe("paletteEntryMatches", () => {
+    const entry = { prefix: "Snipsy", title: "Next field" };
+
+    it("joins prefix and title as the palette draws them", () => {
+        expect(paletteEntryLabel(entry)).toBe("Snipsy: Next field");
+        expect(paletteEntryLabel({ prefix: "", title: "Open settings" })).toBe("Open settings");
+    });
+
+    it("matches Plugin: Command, the bare title, and a core command without a prefix", () => {
+        expect(paletteEntryMatches(entry, "Snipsy: Next field")).toBe(true);
+        expect(paletteEntryMatches(entry, "Next field")).toBe(true);
+        expect(paletteEntryMatches({ prefix: "", title: "Open settings" }, "Open settings")).toBe(true);
+    });
+
+    it("ignores case and repeated spaces, and accepts part of a name", () => {
+        expect(paletteEntryMatches(entry, "snipsy:  NEXT field")).toBe(true);
+        expect(paletteEntryMatches(entry, "Next")).toBe(true);
+    });
+
+    it("rejects another command, the glued text content, and an empty name", () => {
+        expect(paletteEntryMatches(entry, "Previous field")).toBe(false);
+        expect(paletteEntryMatches(entry, "Other: Next field")).toBe(false);
+        expect(paletteEntryMatches(entry, "SnipsyNext field")).toBe(false);
+        expect(paletteEntryMatches(entry, "  ")).toBe(false);
     });
 });

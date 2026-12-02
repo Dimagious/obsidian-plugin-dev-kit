@@ -28,6 +28,7 @@ import {
     readEditorSelection,
     readEditorText,
     readFakeCalls,
+    readPaletteEntries,
     reloadApp,
     removeFake,
     removeNotices,
@@ -355,6 +356,32 @@ describe("appearance and state scripts", () => {
         vi.stubGlobal("app", { vault: { getMarkdownFiles: () => [] }, metadataCache: { getFileCache: () => null } });
         expect(isMetadataCacheComplete()).toBe(true);
         expect(metadataCacheState()).toEqual({ total: 0, cached: 0 });
+    });
+
+    it("reads palette entries with the prefix and the title apart, and which one is selected", () => {
+        const element = (text: string, children: Record<string, unknown> = {}): Record<string, unknown> => ({
+            textContent: text,
+            querySelector: (selector: string) => children[selector] ?? null,
+        });
+        const withPrefix = (prefix: string, title: string, selected: boolean): Record<string, unknown> => ({
+            ...element("", { ".suggestion-content": element(`${prefix}${title}`, { ".suggestion-prefix": element(prefix) }) }),
+            classList: { contains: (name: string) => name === "is-selected" && selected },
+        });
+        const core = { ...element("", { ".suggestion-content": element(" Open settings ") }), classList: { contains: () => false } };
+        const asked: string[] = [];
+        vi.stubGlobal("document", {
+            querySelectorAll: (selector: string) => {
+                asked.push(selector);
+                return [withPrefix("Snipsy", "Next field", true), core];
+            },
+        });
+        expect(readPaletteEntries()).toEqual([
+            { prefix: "Snipsy", title: "Next field", selected: true },
+            { prefix: "", title: "Open settings", selected: false },
+        ]);
+        expect(asked).toEqual([".prompt-results .suggestion-item"]);
+        vi.stubGlobal("document", undefined);
+        expect(readPaletteEntries()).toEqual([]);
     });
 
     it("removes every notice and returns how many", () => {

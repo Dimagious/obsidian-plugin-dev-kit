@@ -7,6 +7,7 @@ All notable changes to this project are documented here. The format follows [Kee
 ### Fixed
 
 - `opdk release`: when the workflow succeeded but the draft release is not listed yet, it looks for it for up to 2 minutes (it waited 30 s before, too short in a real release) and, if it is still missing, stops with a resumable message (`opdk release publish X.Y.Z`) instead of "Resuming would stop at the same place".
+- `runCommandFromPalette` never matched a name with the plugin prefix (`"Plugin: Command"`): Obsidian draws the colon with CSS, so the entry's text content is `PluginCommand`. The prefix and the title are now compared apart, so `"Plugin: Command"` and the bare title both work, and the no-match error lists the entries the palette showed.
 
 ## [0.6.0] - 2026-11-25
 
