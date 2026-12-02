@@ -4,6 +4,10 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Fixed
+
+- `runCommandFromPalette` never matched a name with the plugin prefix (`"Plugin: Command"`): Obsidian draws the colon with CSS, so the entry's text content is `PluginCommand`. The prefix and the title are now compared apart, so `"Plugin: Command"` and the bare title both work, and the no-match error lists the entries the palette showed.
+
 ## [0.6.0] - 2026-11-25
 
 ### Added

@@ -14,6 +14,8 @@ interface PageElement {
     classList: { contains(name: string): boolean };
     remove(): void;
     contains(other: unknown): boolean;
+    textContent: string | null;
+    querySelector(selector: string): PageElement | null;
     /** Only images are looked up this way (`settle()`). */
     querySelectorAll(selector: string): ArrayLike<PageImage>;
 }
@@ -94,6 +96,31 @@ export function closeSettingsModal(): void {
 }
 
 // --- commands ---------------------------------------------------------------------------------------------
+
+/** One entry of the open command palette, as `readPaletteEntries` reports it. */
+export interface PaletteEntry {
+    /** The text of `.suggestion-prefix` (the plugin's name), or "" for an app-level command such as "Open settings", which has none. */
+    prefix: string;
+    /** The rest of the entry's text. */
+    title: string;
+    selected: boolean;
+}
+
+/**
+ * The entries the command palette lists right now. Obsidian renders `<span class="suggestion-prefix">Plugin</span>
+ * <span>Command</span>` and draws the colon with CSS, so the prefix and the title are read apart: the entry's own
+ * text content is "PluginCommand".
+ */
+export function readPaletteEntries(): PaletteEntry[] {
+    const items = Array.from((globalThis as unknown as PageGlobals).document?.querySelectorAll(".prompt-results .suggestion-item") ?? []);
+    return items.map((item) => {
+        const content = item.querySelector(".suggestion-content") ?? item;
+        const prefix = content.querySelector(".suggestion-prefix")?.textContent?.trim() ?? "";
+        const text = (content.textContent ?? "").trim();
+        const title = (prefix !== "" && text.startsWith(prefix) ? text.slice(prefix.length) : text).trim();
+        return { prefix, title, selected: item.classList.contains("is-selected") };
+    });
+}
 
 export type RunCommandResult = { state: "ran" } | { state: "declined" } | { state: "missing"; ids: string[] };
 
