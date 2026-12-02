@@ -93,7 +93,7 @@
     "@playwright/test": "1.65.1",
     "@types/node": "22.20.7",
     "@vitest/coverage-v8": "5.1.2",
-    "electron": "45.5.0",
+    "electron": "45.3.3",
     "eslint": "10.16.0",
     "jsdom": "31.0.1",
     "obsidian": "1.14.4",

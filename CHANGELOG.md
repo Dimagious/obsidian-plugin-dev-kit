@@ -15,6 +15,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Fixed
 
+- The kit's own e2e ran on Electron 45.5.0 (a Dependabot bump), under which Obsidian's main process throws at start and every session times out. Back to 45.3.3, Dependabot skips Electron 45.4 and newer until one is checked, and the e2e docs warn plugins not to move to 45.5.0.
 - The scanner doc, `claude/rules/source.md` and the scanner skill advised a dynamic `import()` of a Node builtin behind `Platform.isDesktop`, which fails in Obsidian even on desktop (`Failed to resolve module specifier 'fs'`). They now advise `require("fs")` with the bare name behind `Platform.isDesktop`, the builtin in `build.external`, and an `eslint-disable-next-line` with a reason for a static import in a desktop-only module.
 - `opdk release`: when the workflow succeeded but the draft release is not listed yet, it looks for it for up to 2 minutes (it waited 30 s before, too short in a real release) and, if it is still missing, stops with a resumable message (`opdk release publish X.Y.Z`) instead of "Resuming would stop at the same place".
 - `runCommandFromPalette` never matched a name with the plugin prefix (`"Plugin: Command"`): Obsidian draws the colon with CSS, so the entry's text content is `PluginCommand`. The prefix and the title are now compared apart, so `"Plugin: Command"` and the bare title both work, and the no-match error lists the entries the palette showed.
