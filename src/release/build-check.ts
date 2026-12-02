@@ -4,6 +4,8 @@ import path from "node:path";
 import { build as esbuildBuild, formatMessages } from "esbuild";
 import { findNodeOnlyReferences, unusuallyPackedLineLength } from "../build/bundle-check.js";
 import { buildCss } from "../build/css.js";
+import { loadOnMobile, MOBILE_LOAD_HINT, MOBILE_LOAD_WARNING_HINT } from "../build/mobile-load.js";
+import { mobileLoadMessage, mobileLoadWarningMessage } from "../build/mobile-load-file.js";
 import { toEsbuildOptions, type ResolvedBuild } from "../build/options.js";
 import { formatKib, isBuildFailure } from "../build/report.js";
 import { checkAssets } from "./assets.js";
@@ -97,7 +99,7 @@ export async function checkBuild(input: BuildCheckInput): Promise<GroupResult[]>
         if (!first.ok) {
             return [{ group: "build", passed: "", problems: [first.problem, ...input.buildNotes] }];
         }
-        const results: GroupResult[] = [buildResult(input, first.built), assetsResult(input, first.built)];
+        const results: GroupResult[] = [await buildResult(input, first.built), assetsResult(input, first.built)];
         if (input.reproducible) {
             results.push(await reproducibleResult(input, first.built, tempDir));
         }
@@ -109,7 +111,7 @@ export async function checkBuild(input: BuildCheckInput): Promise<GroupResult[]>
     }
 }
 
-function buildResult({ build, desktopOnly, buildNotes }: BuildCheckInput, built: Built): GroupResult {
+async function buildResult({ build, desktopOnly, buildNotes }: BuildCheckInput, built: Built): Promise<GroupResult> {
     const problems: Problem[] = [...buildNotes];
     const size = formatKib(built.mainJs.length);
     if (!desktopOnly) {
@@ -118,11 +120,19 @@ function buildResult({ build, desktopOnly, buildNotes }: BuildCheckInput, built:
             problems.push(errorProblem("build", `${build.outfile} cannot run on mobile.`, "Check the esbuild platform: an Obsidian plugin bundles as `browser`. Set isDesktopOnly in manifest.json only if the plugin needs Node.", references.map((reference) => `- ${reference}`)));
         }
     }
+    const mobileLoad = !desktopOnly && build.mobileLoadCheck ? await loadOnMobile(built.mainJs.toString("utf8")) : undefined;
+    if (mobileLoad !== undefined && !mobileLoad.ok) {
+        problems.push(errorProblem("build", mobileLoadMessage(build.outfile, mobileLoad.error), MOBILE_LOAD_HINT));
+    } else if (mobileLoad?.ok === true) {
+        for (const warning of mobileLoad.warnings ?? []) {
+            problems.push(warningProblem("build", mobileLoadWarningMessage(build.outfile, warning), MOBILE_LOAD_WARNING_HINT));
+        }
+    }
     const packed = unusuallyPackedLineLength(built.mainJs.toString("utf8"));
     if (packed !== undefined) {
         problems.push(warningProblem("build", `${build.outfile} averages ${String(packed)} characters per line, and the directory scanner warns "File is unusually packed" above 20000 for a file over 50 KB.`, "Leave build.lineLimit at its default (1000) or set it to a number; false disables the wrapping."));
     }
-    return { group: "build", passed: `production build of ${build.entry}: ${build.outfile} ${size}${desktopOnly ? "" : ", free of Node-only references"}`, problems };
+    return { group: "build", passed: `production build of ${build.entry}: ${build.outfile} ${size}${desktopOnly ? "" : ", free of Node-only references"}${mobileLoad?.ok === true ? ", loads on mobile" : ""}`, problems };
 }
 
 function assetsResult({ cwd, manifestText, build }: BuildCheckInput, built: Built): GroupResult {

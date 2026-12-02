@@ -12,7 +12,7 @@ import { runVaultBuild } from "./vault.js";
 const buildUsage = `Usage: opdk build [--vault [dir] | --vault=<dir>] [--watch] [--force]
 
 Builds the CSS, bundles the plugin with esbuild for the browser platform (so it
-runs on phones), then checks main.js for Node-only code.
+runs on phones), checks main.js for Node-only code, then loads it once as on a phone.
 
 Options:
   --vault [dir]  Build into a dev vault: unminified main.js in <dir>, plus a fresh

@@ -4,11 +4,12 @@ import { build as esbuildBuild } from "esbuild";
 import type { CommandContext } from "../cli/types.js";
 import type { Manifest } from "../config/types.js";
 import { checkBundleFile } from "./bundle-file.js";
+import { checkMobileLoadFile } from "./mobile-load-file.js";
 import { runCssStep } from "./css-step.js";
 import { toEsbuildOptions, type ResolvedBuild } from "./options.js";
 import { formatKib, isBuildFailure, printMessages } from "./report.js";
 
-/** `opdk build`: CSS, then the bundle, then the Node-only check. Returns the exit code. */
+/** `opdk build`: CSS, then the bundle, then the Node-only check and the mobile load. Returns the exit code. */
 export async function runReleaseBuild(manifest: Manifest, build: ResolvedBuild, ctx: CommandContext): Promise<number> {
     const id = manifest.id;
     if (build.css !== false) {
@@ -34,5 +35,9 @@ export async function runReleaseBuild(manifest: Manifest, build: ResolvedBuild, 
 
     const outfile = path.resolve(ctx.cwd, build.outfile);
     ctx.reporter.success("build", `${id}: ${build.outfile} ${formatKib(statSync(outfile).size)}`);
-    return checkBundleFile(outfile, manifest, ctx);
+    const bundleStatus = checkBundleFile(outfile, manifest, ctx);
+    if (bundleStatus !== 0) {
+        return bundleStatus;
+    }
+    return checkMobileLoadFile(outfile, manifest, build.mobileLoadCheck, ctx);
 }

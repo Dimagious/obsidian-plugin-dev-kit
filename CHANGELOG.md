@@ -6,6 +6,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Added
 
+- `opdk build` and `opdk release check` load the production `main.js` once in a `node:vm` context shaped like Obsidian on a phone (no `Buffer`, `process` or `global`, `require("fs")` gives `undefined`, `Platform.isMobile: true`, the web and Obsidian globals present) and fail when its top level throws: `main.js throws at load on mobile: <error>`. Unlike the bundle check's text patterns, it does not depend on a list of names and does not flag guarded code, but it only covers code that runs at load. A promise the top level leaves rejected is a warning, because Obsidian logs it and still loads the plugin. Skipped for `isDesktopOnly: true` and vault builds; `build.mobileLoadCheck: false` opts out. See [docs/build.md](docs/build.md).
 - `build.lineLimit` in `opdk.config.mjs`: a positive number of characters, or `false` to turn the wrapping off. `opdk release check` now warns when `main.js` is over 50 KB with lines averaging over 20000 characters, the point at which the directory scanner reports "File is unusually packed".
 
 ### Changed

@@ -1,6 +1,6 @@
 # Build
 
-`opdk build` builds your plugin's CSS, bundles the plugin with esbuild for the browser platform, and then checks `main.js` for code that only exists under Node. `opdk build --vault --watch` is the same build aimed at a dev vault, rebuilding on every change.
+`opdk build` builds your plugin's CSS, bundles the plugin with esbuild for the browser platform, checks `main.js` for code that only exists under Node, and loads it once in a stand-in for Obsidian on a phone. `opdk build --vault --watch` is the same build aimed at a dev vault, rebuilding on every change.
 
 ![Terminal: opdk build prints the CSS step, the bundle size and "free of Node-only references", then ls shows main.js and styles.css](media/build.gif)
 
@@ -8,7 +8,7 @@
 
 A plugin released as 1.0.0 failed on every phone. Its build passed `--platform=node`, so esbuild took the `node` branch of the `yaml` package's export map and bundled a build that reads `process.env`. Desktop Obsidian has `process`, so the bug only showed on mobile. Nothing in the plugin's `src/` referred to `process`; it arrived through a dependency's export conditions, which is why reading the sources cannot catch it and the built file has to be checked. A second plugin built with `--platform=node` has the same problem today.
 
-The kit fixes the platform to `browser`, and the check fails the build if Node-only code gets in anyway. The check is skipped when `manifest.json` says `isDesktopOnly: true`.
+The kit fixes the platform to `browser`, and the check fails the build if Node-only code gets in anyway. A text search can miss a Node global it does not know and can flag code that is guarded, so the build also runs `main.js` (see below). Both checks are skipped when `manifest.json` says `isDesktopOnly: true`.
 
 ## What `opdk build` does
 
@@ -17,7 +17,8 @@ The plugin id comes from `manifest.json`, the settings from the optional `opdk.c
 1. **CSS.** If the CSS entry (`src/styles/main.css`) exists, its `@import` lines are inlined into `styles.css`. If it does not exist and a root `styles.css` does, the step prints a `·` line and the hand-written `styles.css` stays as it is. With no `styles.css` either it prints a `!` warning, because the plugin then ships no stylesheet. A plugin that only has a hand-written `styles.css` can set `css: false` to skip the step entirely. A missing `@import` target or an import cycle stops the whole build with exit 1, and the message names the files.
 2. **Bundle.** esbuild bundles the entry (`src/main.ts`) into `main.js`: platform `browser`, format `cjs`, a footer that makes `module.exports` the plugin class, minified. A compile error is printed in esbuild's layout, followed by `build failed with N error(s)`, and the build exits 1.
 3. **Bundle check.** `main.js` is searched for Node-only code. A finding prints `cannot run on mobile`, one line per finding, and exits 1. The bundle stays on disk. Nothing is checked for a desktop-only plugin.
-4. **Done.** Exit 0 with `main.js` and `styles.css` in place.
+4. **Mobile load.** `main.js` is executed once in a `node:vm` context shaped like Obsidian on a phone (see [What the mobile load does](#what-the-mobile-load-does)). If the top level throws, the build prints `throws at load on mobile` with the error and exits 1. Skipped for a desktop-only plugin and with `mobileLoadCheck: false`.
+5. **Done.** Exit 0 with `main.js` and `styles.css` in place.
 
 `opdk build --vault [dir]` builds into a dev vault instead:
 
@@ -26,7 +27,7 @@ The plugin id comes from `manifest.json`, the settings from the optional `opdk.c
 3. An unminified `main.js` is written into `dir`.
 4. `styles.css` is rebuilt from the CSS entry and copied into `dir` together with `manifest.json`. It is rebuilt rather than copied as is, because a stale copy is silent: a vault once shipped without the styles of two whole blocks while the TypeScript was fresh. With `css: false`, a `styles.css` in the plugin root is copied if it exists.
    Only these three files are copied, the ones Obsidian loads. A hand-written `build:vault` script may also copy a screenshots folder; the kit leaves it out on purpose, because nothing in a vault's plugin folder reads screenshots. Put such files in the seed vault of a spec that needs them.
-5. There is no bundle check in this mode.
+5. There is no bundle check and no mobile load in this mode.
 
 With `--watch` the build then keeps running:
 
@@ -98,6 +99,7 @@ All keys go under `build` in `opdk.config.mjs` and are optional. An unknown key 
 | `css` | object or `false` | `{ entry: "src/styles/main.css", outfile: "styles.css" }` | CSS bundler, or `false` to skip it |
 | `css.entry` | string | `"src/styles/main.css"` | CSS entry. `--watch` polls it and every file it imports |
 | `css.outfile` | string | `"styles.css"` | CSS output |
+| `mobileLoadCheck` | boolean | `true` | Run the mobile load of the production `main.js` in `opdk build` and `opdk release check`. `false` opts out. Skipped anyway for a desktop-only plugin and for vault builds |
 
 Platform `browser`, format `cjs` and the footer that makes `module.exports` the plugin class are not configurable. Paths are relative to the plugin root.
 
@@ -105,7 +107,7 @@ Flags of `opdk build`:
 
 | Flag | Meaning |
 |---|---|
-| `--vault [dir]`, `--vault=<dir>` | Build into a dev vault: unminified `main.js` in `dir`, then rebuilds `styles.css` and copies it and `manifest.json` there. `dir` defaults to `$VAULT_PLUGIN`. No bundle check. With `css: false`, a `styles.css` in the plugin root is copied if present |
+| `--vault [dir]`, `--vault=<dir>` | Build into a dev vault: unminified `main.js` in `dir`, then rebuilds `styles.css` and copies it and `manifest.json` there. `dir` defaults to `$VAULT_PLUGIN`. No bundle check, no mobile load. With `css: false`, a `styles.css` in the plugin root is copied if present |
 | `--watch` | With `--vault`: rebuild on changes to the sources, the CSS entry and every file it imports (polled every 300 ms), and `manifest.json`. Stop with Ctrl+C. Rejected without `--vault` |
 | `--force` | With `--vault`: write into a folder whose `manifest.json` holds a different plugin id. Rejected without `--vault` |
 
@@ -127,6 +129,24 @@ The CSS bundler inlines `@import "x.css"` lines recursively, each path relative 
 | `__dirname` or `__filename` | either name is in the bundle |
 | `LOG_TOKENS`, `LOG_STREAM`, `emitWarning` | property names from the Node build of a dependency; these three come from the Node build of `yaml`, the one the 1.0.0 plugin above shipped. Minification renames variables but keeps property names, so the check looks for these |
 
+## What the mobile load does
+
+The patterns above are text searches. They miss a Node global they do not list (`Buffer`, a `require("fs")` behind a helper) and flag code that never runs on a phone. So the production `main.js` is also executed, as the CommonJS module Obsidian loads, in a `node:vm` context with what a phone has and without what it lacks:
+
+| In the context | Not in the context |
+|---|---|
+| `window`, `self`, `activeWindow` and `globalThis` (all the same object), `document` with `createElement`, `body`, `head` and `addEventListener` (and empty, iterable `querySelectorAll()` results and `children`), `navigator`, `location`, `localStorage`, `URL`, `URLSearchParams`, `TextEncoder`, `TextDecoder`, `AbortController`, `structuredClone`, `atob`, `btoa`, `fetch`, `crypto` (`getRandomValues`, `randomUUID`, `subtle`), `console`, timers and `requestAnimationFrame`, `customElements`, `indexedDB`, `app`, `moment`, `createDiv`, `createEl`, `createSpan`, `activeDocument`, the DOM classes a bundle may extend (`EventTarget`, `HTMLElement`, the `HTML*Element` and `SVG*Element` classes, `MutationObserver`, ...), and what Obsidian adds to the built-ins (`Array.prototype.contains`, `first`, `last`, `remove`, `shuffle`, `unique`, `String.prototype.contains` and `format`, `Math.clamp` and `square`, `Object.isEmpty`, `Number.isNumber`, `isBoolean`) | `Buffer`, `process`, `global`, `__dirname`, `__filename` |
+
+`require` answers like this:
+
+- A Node builtin (`fs`, `node:fs`, `path`, `crypto`, `fs/promises`, ...) and `electron` give `undefined`, so `require("fs").readFileSync(...)` at the top level throws.
+- `obsidian` is a module where every export you call, construct or extend exists (a class, a function), except `Platform`, which is a plain object with `isMobile: true`, `isMobileApp: true`, `isDesktop: false`. So Node code behind `if (Platform.isDesktop)` is never reached and passes.
+- `@codemirror/*`, `@lezer/*` and any other external get the same kind of stand-in.
+
+The top level runs, and so do the promise callbacks it queues (an `async` function it calls, a `.then`), with a 3 second limit for all of it. The plugin class is not instantiated and no timer fires, so what happens in `onload` or after a `setTimeout` is not tested. The check answers one question: does `main.js` load. A synchronous throw, or running past the limit, fails the check; it is the error a phone would show. A promise from the top level that ends up rejected (`export const ready = (async () => Buffer.from("x"))();`) prints a warning and does not fail the build or the release check, because Obsidian logs that error and still loads the plugin.
+
+If a plugin fails here on a web or Obsidian global that a phone does have, that is a bug in the kit, not in the plugin: please report it so the global is added to the stand-in. `mobileLoadCheck: false` is for such a case while you wait. The context is not a sandbox: it runs the bundle you just built, with the permissions of the build.
+
 ## Example output
 
 All output below is copied from real runs; paths under the plugin folder are shortened to `/Users/me/plugin`.
@@ -139,6 +159,7 @@ $ opdk build
 · build   hello-plugin: bundling src/main.ts
 ✓ build   hello-plugin: main.js 0.6 KiB
 ✓ bundle  main.js is free of Node-only references (0.6 KiB)
+✓ mobile  main.js loads on mobile
 ```
 
 `✓` is a step that passed, `✗` a step that failed, `·` progress and `!` a warning. Failures and esbuild's own messages go to stderr; the `✓ · !` lines go to stdout. In a terminal the lines are coloured (green, red, yellow, dim); piped into a file you get the same text without escape codes. Colour rules, in order: a non-empty `NO_COLOR` turns it off; `FORCE_COLOR` turns it on for any value except `0` and `false` (an empty value counts), even on a pipe or with `TERM=dumb`; `TERM=dumb` turns it off; `GITHUB_ACTIONS=true` turns it on, since the Actions log viewer renders it; otherwise colour needs a terminal. The format is for people: do not parse it in scripts, use the exit code.
@@ -162,6 +183,24 @@ exit code: 1
 ```
 
 Read it from the top: the bundle was written, then the check found a Node-only reference and failed the build. Each `-` line names one finding, and the last line says what to check. A `process`, `node:` or `__dirname` line means your code or a dependency reaches for Node; a marker such as `LOG_TOKENS` means a dependency's Node build got bundled.
+
+### A bundle that throws at load on a phone
+
+The source reads `Buffer` at the top level. The text patterns have no entry for `Buffer`, so the bundle check passes; the mobile load does not:
+
+```text
+$ opdk build
+✓ css     src/styles/main.css -> styles.css (1 file, 2 lines)
+· build   hello-plugin: bundling src/main.ts
+✓ build   hello-plugin: main.js 0.8 KiB
+✓ bundle  main.js is free of Node-only references (0.8 KiB)
+✗ mobile  main.js throws at load on mobile: ReferenceError: Buffer is not defined
+          A Node module or global is reached at the top level; move it behind Platform.isDesktop or into a desktop-only module.
+$ echo "exit code: $?"
+exit code: 1
+```
+
+The error is the one a phone would show. Move the access behind `Platform.isDesktop` (from `obsidian`), or into a module that only a desktop code path imports, and rerun.
 
 ### A compile error and a broken CSS import
 

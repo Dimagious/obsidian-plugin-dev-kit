@@ -84,7 +84,7 @@ For CI and for the minute before a release. Exit 1 with one `✗` line and a hin
 | `manifest` | The rules of the official [`obsidianmd/obsidian-workflows`](https://github.com/obsidianmd/obsidian-workflows) action (v1.2.3): required fields, `id`, `name` and `description` rules, an `author` without an email or a URL, HTTPS URLs, `isDesktopOnly` a boolean, version not `0.0.0`, `minAppVersion` a version |
 | `changelog` | `CHANGELOG.md` has a `## [X.Y.Z]` section with at least one entry |
 | `kit` | When the plugin depends on the kit, its three pins name one release: the tag in `package.json`, the commit the lockfile resolved it to, and the commit in every `uses: <owner>/obsidian-plugin-dev-kit/.github/workflows/<file>@<sha> # vX.Y.Z` line of `.github/workflows/*.yml`. It works offline: the lockfile's `version` stands for the tag, and a `# vX.Y.Z` comment must match it. A workflow pinned to a tag or a branch instead of a full commit SHA fails. A plugin that does not use the kit, or does not call its workflows, passes. The failure lists every place with the commit it names and the fix, `opdk kit upgrade` (see [Updating the kit](ci.md#updating-the-kit)) |
-| `build` | A production build into temp folders (your `main.js` and `styles.css` are not touched) passes the Node-only bundle check. Warns when the built `main.js` is over 50 KB with lines averaging over 20000 characters (the directory scanner's "File is unusually packed"; `build.lineLimit` prevents it), and when `scripts.build` (else `build:plugin`, else `compile`) does not run `opdk build` |
+| `build` | A production build into temp folders (your `main.js` and `styles.css` are not touched) passes the Node-only bundle check and loads in the mobile stand-in of [`opdk build`](build.md#what-the-mobile-load-does) (`build.mobileLoadCheck: false` opts out; skipped for a desktop-only plugin). Warns when the built `main.js` is over 50 KB with lines averaging over 20000 characters (the directory scanner's "File is unusually packed"; `build.lineLimit` prevents it), and when `scripts.build` (else `build:plugin`, else `compile`) does not run `opdk build` |
 | `assets` | `main.js` is produced, `styles.css` when the plugin has CSS, and the manifest asset is the root `manifest.json` |
 | `reproducible` | The working tree is built, then the committed tree, and `main.js` and `styles.css` must match byte for byte |
 | `api` | `minAppVersion` against the API the code calls (`obsidianmd/no-unsupported-api`) |
@@ -297,7 +297,7 @@ A successful run of `opdk release patch`:
 ✓ check   manifest: manifest.json follows the directory's rules
 ✓ check   changelog: CHANGELOG.md has a section for 0.2.2
 ✓ check   kit: the kit is v0.1.0 (6e33ca4) in package.json, package-lock.json, 2 workflow lines
-✓ check   build: production build of src/main.ts: main.js 0.7 KiB, free of Node-only references
+✓ check   build: production build of src/main.ts: main.js 0.7 KiB, free of Node-only references, loads on mobile
 ✓ check   assets: main.js, manifest.json, styles.css (built)
 ✓ check   reproducible: main.js, styles.css identical byte for byte between the working-tree build and a build of the committed tree (HEAD 4e22a12) extracted to another folder
 ✓ check   api: 1 bundled source file(s) use nothing newer than minAppVersion 1.5.0

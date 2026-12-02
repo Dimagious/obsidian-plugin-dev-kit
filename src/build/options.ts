@@ -46,6 +46,7 @@ export interface ResolvedBuild {
     readonly external: readonly string[];
     readonly loader: Readonly<Record<string, BuildLoader>>;
     readonly css: ResolvedCss | false;
+    readonly mobileLoadCheck: boolean;
 }
 
 /** Fills the defaults (one plugin's release build) into the user's `build` section. */
@@ -66,6 +67,7 @@ export function resolveBuild(config: BuildConfig | undefined): ResolvedBuild {
                       entry: css?.entry ?? "src/styles/main.css",
                       outfile: css?.outfile ?? "styles.css",
                   },
+        mobileLoadCheck: config?.mobileLoadCheck ?? true,
     };
 }
 

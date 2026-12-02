@@ -16,7 +16,13 @@ describe("resolveBuild", () => {
             external: ["obsidian", "electron", "@codemirror/state", "@codemirror/view"],
             loader: { ".css": "text" },
             css: { entry: "src/styles/main.css", outfile: "styles.css" },
+            mobileLoadCheck: true,
         });
+    });
+
+    it("runs the mobile load check unless build.mobileLoadCheck is false", () => {
+        expect(resolveBuild({ mobileLoadCheck: false }).mobileLoadCheck).toBe(false);
+        expect(resolveBuild({ mobileLoadCheck: true }).mobileLoadCheck).toBe(true);
     });
 
     it("treats an empty section like no section", () => {
