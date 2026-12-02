@@ -13,12 +13,18 @@ describe("validateBuildConfig", () => {
             entry: "src/index.ts",
             outfile: "dist/main.js",
             minify: false,
+            lineLimit: 500,
             target: "es2022",
             external: ["yaml"],
             loader: { ".png": "dataurl" },
             css: { entry: "css/main.css", outfile: "styles.css" },
         };
         expect(check(config)).toEqual(config);
+    });
+
+    it("accepts lineLimit as a number or false", () => {
+        expect(check({ lineLimit: 1000 })).toEqual({ lineLimit: 1000 });
+        expect(check({ lineLimit: false })).toEqual({ lineLimit: false });
     });
 
     it("accepts css: false", () => {
@@ -49,6 +55,12 @@ describe("validateBuildConfig", () => {
         [{ outfile: false }, "build.outfile"],
         [{ target: 6 }, "build.target"],
         [{ minify: "yes" }, "build.minify"],
+        [{ lineLimit: true }, "build.lineLimit"],
+        [{ lineLimit: 0 }, "build.lineLimit"],
+        [{ lineLimit: -5 }, "build.lineLimit"],
+        [{ lineLimit: 12.5 }, "build.lineLimit"],
+        [{ lineLimit: "1000" }, "build.lineLimit"],
+        [{ lineLimit: null }, "build.lineLimit"],
         [{ external: "yaml" }, "build.external"],
         [{ external: ["ok", 1] }, "build.external"],
         [{ external: [""] }, "build.external"],

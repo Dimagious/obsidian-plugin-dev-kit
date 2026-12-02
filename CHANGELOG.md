@@ -4,6 +4,14 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Added
+
+- `build.lineLimit` in `opdk.config.mjs`: a positive number of characters, or `false` to turn the wrapping off. `opdk release check` now warns when `main.js` is over 50 KB with lines averaging over 20000 characters, the point at which the directory scanner reports "File is unusually packed".
+
+### Changed
+
+- Release builds wrap `main.js` at about 1000 characters per line (esbuild `lineLimit`, about 0.1% larger). Without it a minified bundle has lines of up to hundreds of thousands of characters, and the directory scanner reports "File is unusually packed" once the average passes 20000. The code is the same, but every plugin's `main.js` differs from its previous release in line breaks. `opdk release` builds with the same options, so its byte-for-byte comparison still holds. `build.lineLimit: false` keeps the old output.
+
 ## [0.6.0] - 2026-11-25
 
 ### Added

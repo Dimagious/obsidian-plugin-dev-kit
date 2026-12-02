@@ -1,5 +1,29 @@
 import { describe, expect, it } from "vitest";
-import { findNodeOnlyReferences } from "./bundle-check.js";
+import { findNodeOnlyReferences, unusuallyPackedLineLength } from "./bundle-check.js";
+
+describe("unusuallyPackedLineLength", () => {
+    it("flags a big bundle on one line and reports the average", () => {
+        expect(unusuallyPackedLineLength("a".repeat(60_000))).toBe(60_000);
+    });
+
+    it("passes a big bundle wrapped into short lines", () => {
+        expect(unusuallyPackedLineLength(`${"a".repeat(999)}\n`.repeat(100))).toBeUndefined();
+    });
+
+    it("passes a small bundle on one line and the exact 50 KB boundary", () => {
+        expect(unusuallyPackedLineLength("a".repeat(49_999))).toBeUndefined();
+        expect(unusuallyPackedLineLength("a".repeat(50_000))).toBeUndefined();
+    });
+
+    it("does not flag an average of exactly 20000 but flags just above it", () => {
+        // 3 lines of split("\n") and 60000 characters including the two newlines.
+        const exact = ["a".repeat(19_999), "a".repeat(19_999), "a".repeat(20_000)].join("\n");
+        expect(exact.length / exact.split("\n").length).toBe(20_000);
+        expect(unusuallyPackedLineLength(exact)).toBeUndefined();
+        // 60001 / 3 = 20000.33 rounds to 20000 but is above the limit, so the unrounded value decides.
+        expect(unusuallyPackedLineLength(`${exact}a`)).toBe(20_000);
+    });
+});
 
 describe("findNodeOnlyReferences", () => {
     it("passes browser-safe code", () => {

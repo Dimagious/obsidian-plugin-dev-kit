@@ -21,6 +21,16 @@ export const CJS_FOOTER = "module.exports = module.exports.default || module.exp
  */
 export const DEFAULT_LOADER: Readonly<Record<string, BuildLoader>> = { ".css": "text" };
 
+/**
+ * Without a limit, esbuild's minified output has tens to a couple hundred lines, the longest running to
+ * tens or hundreds of thousands of characters, and the average can cross the 20000 at which the community
+ * directory's release scanner warns "File is unusually packed" (for a `main.js` over 50 KB).
+ * Wrapping at 1000 costs about 0.1% of the size. The limit is soft: esbuild breaks at the next token
+ * after it, and splits a long string literal with a backslash-newline continuation, so a line can run a
+ * few thousand characters over (3186 to 4797 seen with 1000 in real plugin bundles).
+ */
+export const DEFAULT_LINE_LIMIT = 1000;
+
 export interface ResolvedCss {
     readonly entry: string;
     readonly outfile: string;
@@ -31,6 +41,7 @@ export interface ResolvedBuild {
     readonly entry: string;
     readonly outfile: string;
     readonly minify: boolean;
+    readonly lineLimit: number | false;
     readonly target: string;
     readonly external: readonly string[];
     readonly loader: Readonly<Record<string, BuildLoader>>;
@@ -44,6 +55,7 @@ export function resolveBuild(config: BuildConfig | undefined): ResolvedBuild {
         entry: config?.entry ?? "src/main.ts",
         outfile: config?.outfile ?? "main.js",
         minify: config?.minify ?? true,
+        lineLimit: config?.lineLimit ?? DEFAULT_LINE_LIMIT,
         target: config?.target ?? "es2020",
         external: [...new Set([...DEFAULT_EXTERNAL, ...(config?.external ?? [])])],
         loader: { ...DEFAULT_LOADER, ...config?.loader },
@@ -75,6 +87,8 @@ export function toEsbuildOptions(build: ResolvedBuild, cwd: string, target: Buil
         bundle: true,
         outfile: vault ? path.join(path.resolve(cwd, target.dir), "main.js") : path.resolve(cwd, build.outfile),
         minify: vault ? false : build.minify,
+        // Release only: a vault build is not minified, so its lines are already short.
+        ...(!vault && build.lineLimit !== false && { lineLimit: build.lineLimit }),
         platform: "browser",
         format: "cjs",
         target: build.target,

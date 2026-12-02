@@ -9,13 +9,14 @@ import { CleanupSet } from "./interrupt.js";
 
 // A bundler whose output changes with every call, as one that inlines a timestamp would: the real esbuild is deterministic.
 let calls = 0;
+let forcedOutput: string | undefined;
 vi.mock("esbuild", async (importOriginal) => {
     const original = await importOriginal<typeof import("esbuild")>();
     return {
         ...original,
         build: vi.fn((options: { outfile?: string }) => {
             calls++;
-            writeFileSync(options.outfile ?? "", `var built = ${String(calls)};\n`);
+            writeFileSync(options.outfile ?? "", forcedOutput ?? `var built = ${String(calls)};\n`);
             return Promise.resolve({ errors: [], warnings: [] });
         }),
     };
@@ -26,6 +27,7 @@ afterEach(() => {
     plugin?.cleanup();
     plugin = undefined;
     calls = 0;
+    forcedOutput = undefined;
 });
 
 describe("the reproducibility check", () => {
@@ -101,6 +103,15 @@ describe("the reproducibility check against the committed tree", () => {
         expect(warning?.message).not.toContain("so the committed tree could not be compared");
         expect(warning?.hint).toBe("Use an npm layout.");
         expect(problems.find((problem) => problem.severity === "error")?.message).toContain("between two builds of the working tree");
+    });
+
+    it("warns, without failing, when the build is a few huge lines", async () => {
+        forcedOutput = "a".repeat(60_000);
+        const results = await checkBuild(input({ reproducible: false }));
+        const [problem] = results.find((result) => result.group === "build")?.problems ?? [];
+        expect(problem?.severity).toBe("warning");
+        expect(problem?.message).toContain("averages 60000 characters per line");
+        expect(problem?.hint).toContain("build.lineLimit");
     });
 
     it("attaches the build notes to the build group", async () => {

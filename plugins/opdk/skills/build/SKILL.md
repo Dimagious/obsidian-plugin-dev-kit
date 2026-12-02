@@ -27,6 +27,7 @@ Platform `browser`, format `cjs`, the footer `module.exports = module.exports.de
 | `entry` | `src/main.ts` |
 | `outfile` | `main.js` |
 | `minify` | `true` |
+| `lineLimit` | `1000` (wraps the minified bundle; `false` turns it off) |
 | `target` | `es2020` |
 | `external` | `[]` (added to the externals above) |
 | `loader` | `{ ".css": "text" }`; your entries merge over it, for example `{ ".png": "dataurl" }` |

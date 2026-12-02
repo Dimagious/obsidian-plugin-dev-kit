@@ -43,3 +43,17 @@ export function findNodeOnlyReferences(code: string): string[] {
     }
     return problems;
 }
+
+/** The directory scanner's limits for "File is unusually packed": a bundle over 50 KB whose average line is over 20000 characters. */
+export const PACKED_MIN_BYTES = 50_000;
+export const PACKED_MAX_AVERAGE_LINE = 20_000;
+
+/** Returns the average line length when the bundle trips the scanner's "unusually packed" rule, otherwise undefined. */
+export function unusuallyPackedLineLength(code: string): number | undefined {
+    if (Buffer.byteLength(code, "utf8") <= PACKED_MIN_BYTES) {
+        return undefined;
+    }
+    const average = code.length / code.split("\n").length;
+    // Compare the exact value; round only for the message.
+    return average > PACKED_MAX_AVERAGE_LINE ? Math.round(average) : undefined;
+}

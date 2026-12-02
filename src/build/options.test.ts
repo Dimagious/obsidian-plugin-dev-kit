@@ -1,6 +1,9 @@
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
-import { CJS_FOOTER, DEFAULT_EXTERNAL, resolveBuild, resolveVaultDir, toEsbuildOptions } from "./options.js";
+import { build } from "esbuild";
+import { afterEach, describe, expect, it } from "vitest";
+import { CJS_FOOTER, DEFAULT_EXTERNAL, DEFAULT_LINE_LIMIT, resolveBuild, resolveVaultDir, toEsbuildOptions } from "./options.js";
 
 describe("resolveBuild", () => {
     it("uses Dashy's release build as the defaults", () => {
@@ -8,6 +11,7 @@ describe("resolveBuild", () => {
             entry: "src/main.ts",
             outfile: "main.js",
             minify: true,
+            lineLimit: 1000,
             target: "es2020",
             external: ["obsidian", "electron", "@codemirror/state", "@codemirror/view"],
             loader: { ".css": "text" },
@@ -39,6 +43,13 @@ describe("resolveBuild", () => {
             target: "es2022",
             loader: { ".css": "text", ".png": "dataurl" },
         });
+    });
+
+    it("wraps lines at 1000 characters by default, takes a number and keeps false", () => {
+        expect(DEFAULT_LINE_LIMIT).toBe(1000);
+        expect(resolveBuild(undefined).lineLimit).toBe(1000);
+        expect(resolveBuild({ lineLimit: 400 }).lineLimit).toBe(400);
+        expect(resolveBuild({ lineLimit: false }).lineLimit).toBe(false);
     });
 
     it("fills css defaults key by key", () => {
@@ -93,6 +104,16 @@ describe("toEsbuildOptions", () => {
         expect(options.platform).toBe("browser");
     });
 
+    it("passes lineLimit to esbuild in a release build and leaves it out when it is false", () => {
+        expect(toEsbuildOptions(resolveBuild(undefined), cwd, { kind: "release" }).lineLimit).toBe(1000);
+        expect(toEsbuildOptions(resolveBuild({ lineLimit: 250 }), cwd, { kind: "release" }).lineLimit).toBe(250);
+        expect(toEsbuildOptions(resolveBuild({ lineLimit: false }), cwd, { kind: "release" })).not.toHaveProperty("lineLimit");
+    });
+
+    it("does not set lineLimit in a vault build, which is not minified", () => {
+        expect(toEsbuildOptions(resolveBuild(undefined), cwd, { kind: "vault", dir: "/vault/plugin" })).not.toHaveProperty("lineLimit");
+    });
+
     it("passes loaders to esbuild", () => {
         const options = toEsbuildOptions(resolveBuild({ loader: { ".png": "dataurl" } }), cwd, { kind: "release" });
         expect(options.loader).toEqual({ ".css": "text", ".png": "dataurl" });
@@ -112,5 +133,43 @@ describe("resolveVaultDir", () => {
         expect(() => resolveVaultDir(undefined, env, "my-plugin")).toThrow(
             /VAULT_PLUGIN="\/absolute\/path\/to\/vault\/\.obsidian\/plugins\/my-plugin"/,
         );
+    });
+});
+
+describe("lineLimit in a real build", () => {
+    let dir: string | undefined;
+    afterEach(() => {
+        if (dir !== undefined) {
+            rmSync(dir, { recursive: true, force: true });
+            dir = undefined;
+        }
+    });
+
+    async function bundle(config: Parameters<typeof resolveBuild>[0]): Promise<string[]> {
+        dir = mkdtempSync(path.join(tmpdir(), "opdk-linelimit-"));
+        const body = Array.from({ length: 200 }, (_, index) => `export function f${String(index)}(a: number): number { return a * ${String(index)} + Math.sqrt(a); }`);
+        writeFileSync(path.join(dir, "main.ts"), `${body.join("\n")}\nexport default class P {}\n`);
+        const options = toEsbuildOptions(resolveBuild({ entry: "main.ts", ...config }), dir, { kind: "release" });
+        await build({ ...options, logLevel: "silent" });
+        return readFileSync(path.join(dir, "main.js"), "utf8").split("\n");
+    }
+
+    it("breaks a minified bundle into lines of about 1000 characters by default", async () => {
+        const lines = await bundle({});
+        expect(lines.length).toBeGreaterThan(10);
+        // The limit is soft: esbuild breaks at the next token after it, and never inside the CommonJS
+        // helper prologue, so a line may run over (1416 characters in this fixture).
+        expect(Math.max(...lines.map((line) => line.length))).toBeLessThan(1500);
+    });
+
+    it("honours a smaller number", async () => {
+        const lines = await bundle({ lineLimit: 200 });
+        expect(Math.max(...lines.map((line) => line.length))).toBeLessThan(200 + 500);
+    });
+
+    it("keeps the minified bundle on a single code line with lineLimit: false", async () => {
+        const lines = await bundle({ lineLimit: false });
+        // One line of code plus the footer line.
+        expect(lines.filter((line) => line.length > 5000)).toHaveLength(1);
     });
 });
