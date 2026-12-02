@@ -407,11 +407,58 @@ describe("runPublish: the workflow", () => {
         expect(s.ctx.err.join("")).toContain('ended with "cancelled"');
     });
 
-    it("fails when the workflow succeeded but made no release", async () => {
+    it("fails with a resumable stop when the workflow succeeded but made no release", async () => {
         const s = await scenario();
         s.github.release = undefined;
-        expect(await runPublish(s.input())).toBe(1);
-        expect(s.ctx.err.join("")).toContain("the workflow succeeded but there is no release for 1.0.1.");
+        const sleeps: number[] = [];
+        const clock = { ...s.clock, sleep: (ms: number): Promise<void> => { sleeps.push(ms); return s.clock.sleep(ms); } };
+        expect(await runPublish(s.input({ clock }))).toBe(1);
+        // The default: one lookup before the workflow wait, then 25 after it, 5 s apart (about 2 minutes).
+        expect(s.github.calls.filter((call) => call.includes("/releases?per_page=")).length).toBe(1 + 25);
+        expect(sleeps.filter((ms) => ms === 5_000)).toHaveLength(24);
+        const err = s.ctx.err.join("");
+        expect(err).toContain("stopped while looking for the draft release");
+        expect(s.ctx.out.join("").match(/the draft release is not listed yet; looking again for up to 2 min/g)).toHaveLength(1);
+        expect(err).toContain("the workflow succeeded but there is no release for 1.0.1 yet.");
+        expect(err).toContain("The draft may still appear");
+        expect(err).toContain("Resume with: opdk release publish 1.0.1");
+        expect(err).not.toContain("Resuming would stop at the same place");
+    });
+
+    it("looks for the draft a bounded number of times, without sleeping after the last look", async () => {
+        const s = await scenario();
+        s.github.release = undefined;
+        const sleeps: number[] = [];
+        const clock = { ...s.clock, sleep: (ms: number): Promise<void> => { sleeps.push(ms); return s.clock.sleep(ms); } };
+        expect(await runPublish(s.input({ clock, draftLookup: { attempts: 4, delayMs: 777 } }))).toBe(1);
+        // One lookup before the workflow wait, then exactly four after it.
+        expect(s.github.calls.filter((call) => call.includes("/releases?per_page=")).length).toBe(1 + 4);
+        expect(sleeps.filter((ms) => ms === 777)).toHaveLength(3);
+    });
+
+    it("finds the draft on the first look without waiting", async () => {
+        const s = await scenario();
+        const sleeps: number[] = [];
+        const clock = { ...s.clock, sleep: (ms: number): Promise<void> => { sleeps.push(ms); return s.clock.sleep(ms); } };
+        expect(await runPublish(s.input({ clock, draftLookup: { attempts: 3, delayMs: 777 } }))).toBe(0);
+        expect(sleeps).not.toContain(777);
+        expect(s.ctx.out.join("")).not.toContain("not listed yet");
+    });
+
+    it("finds a draft that appears on a later look", async () => {
+        const s = await scenario();
+        const draft = s.github.release;
+        s.github.release = undefined;
+        let sleeps = 0;
+        const clock = { ...s.clock, sleep: async (ms: number): Promise<void> => {
+            await s.clock.sleep(ms);
+            sleeps++;
+            if (sleeps === 2) {
+                s.github.release = draft;
+            }
+        } };
+        expect(await runPublish(s.input({ clock }))).toBe(0);
+        expect(s.ctx.out.join("").match(/not listed yet/g)).toHaveLength(1);
     });
 });
 

@@ -4,6 +4,10 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Fixed
+
+- `opdk release`: when the workflow succeeded but the draft release is not listed yet, it looks for it for up to 2 minutes (it waited 30 s before, too short in a real release) and, if it is still missing, stops with a resumable message (`opdk release publish X.Y.Z`) instead of "Resuming would stop at the same place".
+
 ## [0.6.0] - 2026-11-25
 
 ### Added
