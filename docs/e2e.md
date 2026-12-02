@@ -289,7 +289,7 @@ The seed is applied after the plugins are installed, and it refuses what would r
 
 ## Helpers
 
-The `obsidian` fixture. Each helper that waits polls Obsidian's state; the only fixed delays are the 15 ms between key presses of `editor().type()` and, inside `scrollThrough`, a 100 ms fallback per step for a window that draws no frames. A failure says what went wrong and what to do. The selectors the helpers rely on (`.modal.mod-settings`, `.vertical-tab-content`, `.prompt-input`, `.prompt-results`, `.notice` and the editor's) are Obsidian internals, verified on 1.14.5; when a newer Obsidian renames one, the helper that uses it fails with its own message.
+The `obsidian` fixture. Each helper that waits polls Obsidian's state; the only fixed delays are the 15 ms between key presses of `editor().type()` and, inside `scrollThrough`, a 100 ms fallback per step for a window that draws no frames. A failure says what went wrong and what to do. The selectors the helpers rely on (`.modal.mod-settings`, `.vertical-tab-content`, `.prompt-input`, `.prompt-results`, `.suggestion-item`, `.suggestion-content`, `.suggestion-prefix`, `is-selected`, `.notice` and the editor's) are Obsidian internals, verified on 1.14.5; when a newer Obsidian renames one, the helper that uses it fails with its own message.
 
 ### Settings
 
@@ -308,7 +308,7 @@ Settings opens in the main window because the kit sets `settingsPopoutWindow: fa
 |---|---|
 | `runCommand(id)` | Runs `app.commands.executeCommandById`. An unknown id fails with the close matches. A command whose `checkCallback` declined (it needs a state that is not there, such as an open note) fails too: the check comes first, because Obsidian reports success for it. `await obsidian.runCommand("my-plugin:sync")` |
 | `openCommandPalette()` | Presses `Mod+P` and returns the palette's input |
-| `runCommandFromPalette(name)` | Fills the palette input with `name`, waits for the entry to be selected, presses Enter, and waits for the palette to close. The palette needs the `command-palette` core plugin in the seed vault. `await obsidian.runCommandFromPalette("Sync now")` |
+| `runCommandFromPalette(name)` | Fills the palette input with `name`, waits for the selected entry to match it, presses Enter, and waits for the palette to close. `name` is `"Plugin: Command"` or the bare title (`"Command"`); case is ignored and part of a name is enough. Obsidian draws the colon with CSS, so the kit reads the entry's prefix and title apart. Only the selected entry counts: a bare title shared by two plugins runs the one the palette ranks first, so give the prefix to pick one. The prefix is the part of the command name before the first `": "`; core plugin commands have one too (`Daily notes: ...`), only app-level commands such as `Open settings` have none. When nothing matches, the error lists the entries the palette showed (up to 10) as `Prefix: Title`, or the title alone. The palette needs the `command-palette` core plugin in the seed vault. `await obsidian.runCommandFromPalette("My Plugin: Sync now")` |
 | `press(keys)` | Presses a key or combination; `Mod` is Cmd on macOS and Ctrl elsewhere. `await obsidian.press("Mod+Shift+F")` |
 
 ### Files and editor

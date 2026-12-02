@@ -12,6 +12,11 @@ All notable changes to this project are documented here. The format follows [Kee
 
 - Release builds wrap `main.js` at about 1000 characters per line (esbuild `lineLimit`, about 0.1% larger). Without it a minified bundle has lines of up to hundreds of thousands of characters, and the directory scanner reports "File is unusually packed" once the average passes 20000. The code is the same, but every plugin's `main.js` differs from its previous release in line breaks. `opdk release` builds with the same options, so its byte-for-byte comparison still holds. `build.lineLimit: false` keeps the old output.
 
+### Fixed
+
+- `opdk release`: when the workflow succeeded but the draft release is not listed yet, it looks for it for up to 2 minutes (it waited 30 s before, too short in a real release) and, if it is still missing, stops with a resumable message (`opdk release publish X.Y.Z`) instead of "Resuming would stop at the same place".
+- `runCommandFromPalette` never matched a name with the plugin prefix (`"Plugin: Command"`): Obsidian draws the colon with CSS, so the entry's text content is `PluginCommand`. The prefix and the title are now compared apart, so `"Plugin: Command"` and the bare title both work, and the no-match error lists the entries the palette showed.
+
 ## [0.6.0] - 2026-11-25
 
 ### Added

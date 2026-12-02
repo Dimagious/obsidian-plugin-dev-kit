@@ -92,7 +92,14 @@ export interface ObsidianHelpers {
     runCommand(id: string): Promise<void>;
     /** Opens the command palette (`Mod+P`) and returns its input. */
     openCommandPalette(): Promise<Locator>;
-    /** Runs a command through the palette: types `name`, waits for the entry to be selected, presses Enter. */
+    /**
+     * Runs a command through the palette: types `name`, waits for the selected entry to match it, presses Enter.
+     * `name` is "Plugin: Command", or the title alone (case is ignored, part of a name is enough). The prefix is the
+     * part of the command name before the first ": ": core plugin commands have one ("Daily notes: ..."), app-level
+     * ones such as "Open settings" do not. Only the selected entry counts, so a bare title shared by two plugins runs
+     * the one the palette ranks first; give the prefix to pick one. When no entry matches, the error lists what the
+     * palette showed.
+     */
     runCommandFromPalette(name: string): Promise<void>;
 
     /**

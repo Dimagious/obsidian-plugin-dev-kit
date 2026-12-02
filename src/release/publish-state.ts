@@ -1,5 +1,5 @@
 /** Where the push flow is; Ctrl+C and every failure report it, so the owner knows what is on origin. */
-export type Stage = "preflight" | "gh" | "tag" | "release-lookup" | "workflow" | "verify" | "publish" | "latest" | "branch";
+export type Stage = "preflight" | "gh" | "tag" | "release-lookup" | "workflow" | "draft-lookup" | "verify" | "publish" | "latest" | "branch";
 
 const LABEL: Record<Stage, string> = {
     preflight: "checking the tag and the branch",
@@ -7,6 +7,7 @@ const LABEL: Record<Stage, string> = {
     tag: "pushing the tag",
     "release-lookup": "looking up the release",
     workflow: "waiting for the release workflow",
+    "draft-lookup": "looking for the draft release",
     verify: "verifying the draft release",
     publish: "publishing the release",
     latest: "confirming the latest release",
@@ -42,6 +43,7 @@ export function stopReport(stage: Stage, version: string, branch: string, option
             };
         case "release-lookup":
         case "workflow":
+        case "draft-lookup":
         case "verify":
             return { where, state: [`The tag ${version} is on origin.`, options.releasePublic === true ? `The release ${version} is public.` : "The release is not public (a draft at most).", `The branch ${branch} was not pushed.`], resume };
         case "publish":
