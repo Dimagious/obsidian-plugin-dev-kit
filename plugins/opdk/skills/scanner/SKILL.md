@@ -39,7 +39,7 @@ Options: `rootDir` (default `process.cwd()`), `tsconfig` (default `./tsconfig.js
 - `obsidianmd/prefer-active-doc`: `document.x` becomes `activeDocument.x` (`window` is left alone).
 - `obsidianmd/prefer-window-timers`: `setTimeout(...)` and `activeWindow.setTimeout(...)` become `window.setTimeout(...)`; same for `setInterval`, `clearTimeout`, `clearInterval`, `requestAnimationFrame`, `cancelAnimationFrame`. Only `activeWindow.requestAnimationFrame` and `activeWindow.cancelAnimationFrame` are left alone.
 - `no-restricted-syntax` (bare `window`): `window.innerWidth` becomes `activeWindow.innerWidth`; `window.open` and the timer functions stay on `window`.
-- A Node module on mobile: a dynamic `import()` guarded by `Platform.isDesktop`, never a static import. The preset leaves `@typescript-eslint/no-require-imports` off, like upstream.
+- A Node builtin on mobile: `require("fs")` (bare name, not `node:fs`) inside `if (Platform.isDesktop)`, with the builtin in `build.external`. A dynamic `import()` of a builtin fails in Obsidian even on desktop. The scan reports every static import of a builtin; in a module only a desktop path loads, disable it with `// eslint-disable-next-line obsidianmd/no-nodejs-modules -- <reason>`. The preset leaves `@typescript-eslint/no-require-imports` off, like upstream.
 - `obsidianmd/prefer-create-el`: `el.createEl("div", {...})` becomes `el.createDiv({...})`.
 - `no-domain-assembly`: write the URL as one string literal.
 - `no-create-element`: `doc.createElement("span")` becomes `createSpan()` (or `createDiv()`, `createEl(tag)`), or `parentEl.createSpan()` when the element goes straight into a parent.

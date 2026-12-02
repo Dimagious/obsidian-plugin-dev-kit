@@ -93,7 +93,17 @@ export default [
 { files: ["**/*.ts"], rules: { "@typescript-eslint/no-require-imports": "error" } },
 ```
 
-The right fix for a Node module on mobile is a dynamic `import()` (or `require()`) guarded by `Platform.isDesktop`, never a static import of a Node module.
+**Node builtins.** In Obsidian on desktop, `require("fs")` works and a dynamic `import()` of a builtin does not: `await import("node:fs")` throws `TypeError: Failed to fetch dynamically imported module: node:fs`, and `await import("fs")` throws `TypeError: Failed to resolve module specifier 'fs'`. So load a builtin with `require()` and the bare name (not `node:fs`), behind `Platform.isDesktop`:
+
+```ts
+if (Platform.isDesktop) {
+    const fs = require("fs") as typeof import("fs");
+}
+```
+
+Add the builtin to `build.external` in `opdk.config.mjs` (`external: ["fs"]`), because with platform `browser` esbuild cannot resolve it otherwise. Do not write `require("node:fs")`: it works at run time, but `opdk build` rejects the bundle (`require("node:`) for a plugin that is not `isDesktopOnly`. A module that only a desktop code path loads (`await import("./desktop-fs")`) may also use a static `import * as fs from "fs"`; esbuild turns it into a lazy `require("fs")`.
+
+What `opdk scan` reports: `obsidianmd/no-nodejs-modules` accepts `require()` and `import()` of a builtin inside an `if (Platform.isDesktop)` block, bare or with `node:`, and reports every static `import` of a builtin, in a desktop-only module too. It also reports a `require()` that is not guarded, at the top level or in a function. For a static import in a module that only a desktop path loads, disable the rule on that line with a reason, for example `// eslint-disable-next-line obsidianmd/no-nodejs-modules -- loaded only behind Platform.isDesktop`. The rule's own message suggests a dynamic `import()`; for a builtin that does not work. The mobile load check of `opdk build` ([build.md](build.md)) fails an unguarded use at the top level of the bundle.
 
 If the plugin sets `no-restricted-syntax` itself in a later block, that setting replaces the kit's selector; repeat the selector (`BARE_WINDOW_SELECTOR` is exported from `obsidian-plugin-dev-kit/eslint`) next to your own if you want both. A bare `window` that is not a member access (`const w = window`) is not reported.
 
