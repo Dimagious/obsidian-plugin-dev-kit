@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createFakeHelperWindow, type FakeHelperWindow } from "../../test-support/e2e-fakes.js";
 import { isReady } from "../page-scripts.js";
 import { createHelpers } from "./create-helpers.js";
@@ -25,12 +25,14 @@ import {
     metadataCacheState,
     openFileInMode,
     openSettingsModal,
+    type PaletteEntry,
     placeEditorCursor,
     readActiveFilePath,
     readConfig,
     readEditorSelection,
     readEditorText,
     readFakeCalls,
+    readPaletteEntries,
     reloadApp,
     removeFake,
     removeNotices,
@@ -188,32 +190,132 @@ describe("commands and keys", () => {
         await expect(helpers.openCommandPalette()).rejects.toThrow("did not open within 555 ms after Mod+P. Is the command-palette core plugin");
     });
 
-    it("runs a command from the palette: types the name, waits for the entry to be selected, then Enter", async () => {
+    const SNIPSY_NEXT = { prefix: "Snipsy", title: "Next field", selected: true };
+
+    function runFromPalette(name: string, entries: PaletteEntry[]): { fake: FakeHelperWindow; run: Promise<void> } {
         const { fake, helpers } = setUp();
-        await helpers.runCommandFromPalette("Late command");
+        fake.onEvaluate(readPaletteEntries, () => entries);
+        return { fake, run: helpers.runCommandFromPalette(name) };
+    }
+
+    it("runs a command from the palette: types the name, waits for the entry to be selected, then Enter", async () => {
+        const { fake, run } = runFromPalette("Snipsy: Next field", [SNIPSY_NEXT]);
+        await run;
         expect(fake.log).toEqual([
             "press:ControlOrMeta+P",
             "locator:.prompt-input",
             "waitFor:.prompt-input:visible",
-            "fill:.prompt-input:Late command",
-            "locator:.prompt-results .suggestion-item.is-selected[hasText=Late command]",
-            "waitFor:.prompt-results .suggestion-item.is-selected[hasText=Late command]:visible",
+            "fill:.prompt-input:Snipsy: Next field",
             "press:Enter",
             "waitFor:.prompt-input:hidden",
         ]);
     });
 
-    it("says what to check when the palette stays open after Enter", async () => {
-        const { fake, helpers } = setUp();
-        fake.failWaitFor(".prompt-input", "hidden");
-        await expect(helpers.runCommandFromPalette("Late command")).rejects.toThrow("still open 555 ms after Enter");
+    it("accepts the bare title, as the entry's text content shows no colon", async () => {
+        const { fake, run } = runFromPalette("Next field", [SNIPSY_NEXT]);
+        await run;
+        expect(fake.log).toContain("press:Enter");
     });
 
-    it("does not press Enter when no entry is selected", async () => {
+    it("accepts a core command that has no prefix", async () => {
+        const { fake, run } = runFromPalette("Open settings", [{ prefix: "", title: "Open settings", selected: true }]);
+        await run;
+        expect(fake.log).toContain("press:Enter");
+    });
+
+    it("waits for the right entry to be selected before Enter", async () => {
         const { fake, helpers } = setUp();
-        fake.failWaitFor(".prompt-results .suggestion-item.is-selected");
-        await expect(helpers.runCommandFromPalette("Nothing like this")).rejects.toThrow('no selected entry containing "Nothing like this"');
+        const reads = [
+            [{ prefix: "Snipsy", title: "Previous field", selected: true }],
+            [SNIPSY_NEXT],
+        ];
+        fake.onEvaluate(readPaletteEntries, () => reads.shift() ?? [SNIPSY_NEXT]);
+        await helpers.runCommandFromPalette("Snipsy: Next field");
+        expect(reads).toEqual([]);
+        expect(fake.log).toContain("press:Enter");
+    });
+
+    it("does not run an entry that matches but is not the selected one", async () => {
+        const { fake, run } = runFromPalette("Next field", [{ prefix: "Other", title: "Something", selected: true }, { ...SNIPSY_NEXT, selected: false }]);
+        await expect(run).rejects.toThrow("no selected entry matching");
         expect(fake.log).not.toContain("press:Enter");
+    });
+
+    it("says what to check when the palette stays open after Enter", async () => {
+        const { fake, run } = runFromPalette("Next field", [SNIPSY_NEXT]);
+        fake.failWaitFor(".prompt-input", "hidden");
+        await expect(run).rejects.toThrow("still open 555 ms after Enter");
+    });
+
+    /** Runs the palette call against fake timers and returns how it ended, with how often the palette was read. */
+    async function noMatchRun(entries: PaletteEntry[]): Promise<{ run: Promise<void>; reads: () => number; rejection: () => unknown }> {
+        const { fake, helpers } = setUp();
+        let count = 0;
+        fake.onEvaluate(readPaletteEntries, () => {
+            count += 1;
+            return entries;
+        });
+        const run = helpers.runCommandFromPalette("Nothing like this");
+        let rejected: unknown;
+        run.catch((error: unknown) => {
+            rejected = error;
+        });
+        await vi.advanceTimersByTimeAsync(0);
+        return { run, reads: () => count, rejection: () => rejected };
+    }
+
+    describe("when no entry matches", () => {
+        beforeEach(() => {
+            vi.useFakeTimers();
+        });
+        afterEach(() => {
+            vi.useRealTimers();
+        });
+
+        it("keeps polling until the ui timeout, then lists what the palette showed as Prefix: Title and does not press Enter", async () => {
+            const entries: PaletteEntry[] = [
+                { prefix: "Snipsy", title: "Next field", selected: true },
+                { prefix: "", title: "Open settings", selected: false },
+            ];
+            const { run, reads, rejection } = await noMatchRun(entries);
+            await vi.advanceTimersByTimeAsync(TIMEOUTS.ui - 10);
+            expect(rejection()).toBeUndefined();
+            await vi.advanceTimersByTimeAsync(10 + 100);
+            expect(rejection()).toBeInstanceOf(Error);
+            await expect(run).rejects.toThrow('no selected entry matching "Nothing like this" after 555 ms. The palette showed: "Snipsy: Next field", "Open settings".');
+            // One read per 50 ms poll, plus the first: removing the sleep or cutting the deadline changes this.
+            expect(reads()).toBeGreaterThanOrEqual(Math.floor(TIMEOUTS.ui / 50));
+            expect(reads()).toBeLessThanOrEqual(Math.ceil(TIMEOUTS.ui / 50) + 2);
+        });
+
+        it("does not press Enter", async () => {
+            const { fake, helpers } = setUp();
+            fake.onEvaluate(readPaletteEntries, () => []);
+            const run = helpers.runCommandFromPalette("zzz");
+            const settled = expect(run).rejects.toThrow("no selected entry matching");
+            await vi.advanceTimersByTimeAsync(TIMEOUTS.ui + 100);
+            await settled;
+            expect(fake.log).not.toContain("press:Enter");
+        });
+
+        it("caps the listed entries at ten", async () => {
+            const many = Array.from({ length: 12 }, (_unused, index): PaletteEntry => ({ prefix: "P", title: `C${String(index)}`, selected: index === 0 }));
+            const { fake, helpers } = setUp();
+            fake.onEvaluate(readPaletteEntries, () => many);
+            const run = helpers.runCommandFromPalette("zzz");
+            const settled = expect(run).rejects.toThrow('"P: C9" and 2 more.');
+            await vi.advanceTimersByTimeAsync(TIMEOUTS.ui + 100);
+            await settled;
+        });
+
+        it("says when the palette showed no entries", async () => {
+            const { fake, helpers } = setUp();
+            fake.onEvaluate(readPaletteEntries, () => []);
+            const run = helpers.runCommandFromPalette("zzz");
+            const settled = expect(run).rejects.toThrow("The palette showed no entries.");
+            await vi.advanceTimersByTimeAsync(TIMEOUTS.ui + 100);
+            await settled;
+        });
     });
 });
 

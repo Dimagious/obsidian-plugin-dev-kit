@@ -64,3 +64,33 @@ export function toPlaywrightKeys(keys: string): string {
     }
     return keys.replace(/(^|\+)Mod(?=\+|$)/gi, "$1ControlOrMeta");
 }
+
+/** Longest list of palette entries the "no entry matched" message shows. */
+const MAX_PALETTE_ENTRIES = 10;
+
+/** An entry as the palette shows it: "Plugin: Command", or the title alone for a command with no prefix. */
+export function paletteEntryLabel(entry: { prefix: string; title: string }): string {
+    return entry.prefix === "" ? entry.title : `${entry.prefix}: ${entry.title}`;
+}
+
+function normalizeName(text: string): string {
+    return text.replace(/\s+/g, " ").trim().toLowerCase();
+}
+
+/**
+ * Whether a palette entry is the one `name` asks for. `name` may be "Plugin: Command" or the bare "Command"; the
+ * prefix and the title are put together here because the page's text content has no ": " between them. Like the
+ * `hasText` filter this replaces, the comparison ignores case and accepts part of a name.
+ */
+export function paletteEntryMatches(entry: { prefix: string; title: string }, name: string): boolean {
+    const wanted = normalizeName(name);
+    return wanted !== "" && normalizeName(paletteEntryLabel(entry)).includes(wanted);
+}
+
+/** The error for `runCommandFromPalette` when the selected entry never matched: lists what the palette showed. */
+export function paletteNoMatchMessage(name: string, entries: readonly { prefix: string; title: string }[], timeoutMs: number): string {
+    const shown = entries.slice(0, MAX_PALETTE_ENTRIES).map((entry) => `"${paletteEntryLabel(entry)}"`);
+    const more = entries.length > shown.length ? ` and ${String(entries.length - shown.length)} more` : "";
+    const listed = entries.length > 0 ? `The palette showed: ${shown.join(", ")}${more}.` : "The palette showed no entries.";
+    return `The command palette has no selected entry matching "${name}" after ${String(timeoutMs)} ms. ${listed} Give "Plugin: Command" or the command's title, and check that its plugin is enabled.`;
+}

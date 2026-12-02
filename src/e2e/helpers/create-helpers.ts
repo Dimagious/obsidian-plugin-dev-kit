@@ -1,7 +1,7 @@
 import type { CDPSession, Locator, Page } from "@playwright/test";
 import type { HelperTimeouts } from "../options.js";
 import { waitForReady } from "../readiness.js";
-import { commandDeclinedMessage, commandNotFoundMessage, toPlaywrightKeys } from "./commands.js";
+import { commandDeclinedMessage, commandNotFoundMessage, paletteEntryMatches, paletteNoMatchMessage, toPlaywrightKeys } from "./commands.js";
 import { planComposition } from "./ime.js";
 import { findOverflow, findSmallTargets, focusWalkStart, MAX_FINDINGS_PER_CHECK, pixelStep, readFocusStop, rootExists, type FocusStop, type LayoutResult } from "./layout-page-scripts.js";
 import { capProblems, focusStartMessage, layoutFailureMessage, noChecksMessage, resolveLayoutOptions, rootMissingMessage, type LayoutCheckName, type LayoutCheckOptions, type LayoutCut, type LayoutProblem, type ResolvedLayoutOptions } from "./layout.js";
@@ -37,6 +37,7 @@ import {
     readEditorSelection,
     readEditorText,
     readFakeCalls,
+    readPaletteEntries,
     reloadApp,
     removeFake,
     removeNotices,
@@ -90,7 +91,7 @@ const KEY_DELAY_MS = 15;
 const TYPING_SLACK_MS = 50;
 /**
  * The selectors below, and the ones in the helpers (`.modal.mod-settings`, `.vertical-tab-content`, `.prompt-input`,
- * `.prompt-results`, `.notice`), name Obsidian-internal DOM. They were verified on Obsidian 1.14.5. When a newer
+ * `.prompt-results`, `.suggestion-item`, `.suggestion-content`, `.suggestion-prefix`, `is-selected`, `.notice`), name Obsidian-internal DOM. They were verified on Obsidian 1.14.5. When a newer
  * Obsidian renames one, the helper that uses it fails with its own message, and the selector is the first suspect.
  *
  * The editor is not scoped to `.mod-active`: Obsidian briefly drops that class from the leaf while a modal is open
@@ -191,11 +192,15 @@ export function createHelpers(win: Page, options: HelperOptions): HelperKit {
             `Could not type "${name}" into the command palette within ${String(timeouts.ui)} ms. Did another dialog take the focus?`,
         );
         // The list updates after the input does; Enter before the entry is selected would run the previous first entry.
-        const entry = win.locator(".prompt-results .suggestion-item.is-selected", { hasText: name }).first();
-        try {
-            await entry.waitFor({ state: "visible", timeout: timeouts.ui });
-        } catch (error) {
-            throw new Error(`The command palette has no selected entry containing "${name}" after ${String(timeouts.ui)} ms. Check the command's name, and that its plugin is enabled.`, { cause: error });
+        // The entry is matched in Node on its prefix and title read apart: its text content has no ": " between them.
+        const deadline = Date.now() + timeouts.ui;
+        let entries = await win.evaluate(readPaletteEntries);
+        while (!entries.some((entry) => entry.selected && paletteEntryMatches(entry, name))) {
+            if (Date.now() >= deadline) {
+                throw new Error(paletteNoMatchMessage(name, entries, timeouts.ui));
+            }
+            await new Promise<void>((resolve) => setTimeout(resolve, POLL_MS));
+            entries = await win.evaluate(readPaletteEntries);
         }
         await press("Enter");
         await orFail(
