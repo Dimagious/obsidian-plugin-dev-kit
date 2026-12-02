@@ -16,7 +16,7 @@ The plugin id comes from `manifest.json`, the settings from the optional `opdk.c
 
 1. **CSS.** If the CSS entry (`src/styles/main.css`) exists, its `@import` lines are inlined into `styles.css`. If it does not exist and a root `styles.css` does, the step prints a `·` line and the hand-written `styles.css` stays as it is. With no `styles.css` either it prints a `!` warning, because the plugin then ships no stylesheet. A plugin that only has a hand-written `styles.css` can set `css: false` to skip the step entirely. A missing `@import` target or an import cycle stops the whole build with exit 1, and the message names the files.
 2. **Bundle.** esbuild bundles the entry (`src/main.ts`) into `main.js`: platform `browser`, format `cjs`, a footer that makes `module.exports` the plugin class, minified. A compile error is printed in esbuild's layout, followed by `build failed with N error(s)`, and the build exits 1.
-3. **Bundle check.** `main.js` is searched for Node-only code. A finding prints `cannot run on mobile`, one line per finding, and exits 1. The bundle stays on disk. Nothing is checked for a desktop-only plugin.
+3. **Bundle check.** `main.js` is searched for a dynamic `import()` of a Node builtin, in every plugin, and then for Node-only code unless the plugin is desktop-only. A finding prints `has a dynamic import() of a Node builtin` or `cannot run on mobile`, one line per finding, and exits 1. The bundle stays on disk.
 4. **Mobile load.** `main.js` is executed once in a `node:vm` context shaped like Obsidian on a phone (see [What the mobile load does](#what-the-mobile-load-does)). If the top level throws, the build prints `throws at load on mobile` with the error and exits 1. Skipped for a desktop-only plugin and with `mobileLoadCheck: false`.
 5. **Done.** Exit 0 with `main.js` and `styles.css` in place.
 
@@ -27,7 +27,7 @@ The plugin id comes from `manifest.json`, the settings from the optional `opdk.c
 3. An unminified `main.js` is written into `dir`.
 4. `styles.css` is rebuilt from the CSS entry and copied into `dir` together with `manifest.json`. It is rebuilt rather than copied as is, because a stale copy is silent: a vault once shipped without the styles of two whole blocks while the TypeScript was fresh. With `css: false`, a `styles.css` in the plugin root is copied if it exists.
    Only these three files are copied, the ones Obsidian loads. A hand-written `build:vault` script may also copy a screenshots folder; the kit leaves it out on purpose, because nothing in a vault's plugin folder reads screenshots. Put such files in the seed vault of a spec that needs them.
-5. There is no bundle check and no mobile load in this mode.
+5. The only check in this mode is the dynamic `import()` one on the `main.js` written to `dir`: a hit prints `has a dynamic import() of a Node builtin` and the build exits 1 (in `--watch` it prints the failure and keeps watching). There is no Node-only check and no mobile load.
 
 With `--watch` the build then keeps running:
 
@@ -107,7 +107,7 @@ Flags of `opdk build`:
 
 | Flag | Meaning |
 |---|---|
-| `--vault [dir]`, `--vault=<dir>` | Build into a dev vault: unminified `main.js` in `dir`, then rebuilds `styles.css` and copies it and `manifest.json` there. `dir` defaults to `$VAULT_PLUGIN`. No bundle check, no mobile load. With `css: false`, a `styles.css` in the plugin root is copied if present |
+| `--vault [dir]`, `--vault=<dir>` | Build into a dev vault: unminified `main.js` in `dir`, then rebuilds `styles.css` and copies it and `manifest.json` there. `dir` defaults to `$VAULT_PLUGIN`. Only the dynamic `import()` check, no Node-only check and no mobile load. With `css: false`, a `styles.css` in the plugin root is copied if present |
 | `--watch` | With `--vault`: rebuild on changes to the sources, the CSS entry and every file it imports (polled every 300 ms), and `manifest.json`. Stop with Ctrl+C. Rejected without `--vault` |
 | `--force` | With `--vault`: write into a folder whose `manifest.json` holds a different plugin id. Rejected without `--vault` |
 
@@ -116,7 +116,7 @@ Other commands:
 | Command | What it does |
 |---|---|
 | `opdk build-css` | Runs only the CSS step. Exit 1 when the CSS entry does not exist. With `css: false` it prints that CSS is disabled and exits 0. Takes no arguments |
-| `opdk assert-bundle [file]` | Runs only the bundle check. `file` defaults to the build outfile. Exit 1 when the file is missing or has Node-only code; skipped for a desktop-only plugin |
+| `opdk assert-bundle [file]` | Runs only the bundle check. `file` defaults to the build outfile. Exit 1 when the file is missing, has a dynamic `import()` of a Node builtin or, for a plugin that is not desktop-only, has Node-only code |
 
 The CSS bundler inlines `@import "x.css"` lines recursively, each path relative to the file that contains it. A missing import or an import cycle is an error that names the files. `@import` of a URL is left for the browser.
 
@@ -129,6 +129,13 @@ The CSS bundler inlines `@import "x.css"` lines recursively, each path relative 
 | `__dirname` or `__filename` | either name is in the bundle |
 | `LOG_TOKENS`, `LOG_STREAM`, `emitWarning` | property names from the Node build of a dependency; these three come from the Node build of `yaml`, the one the 1.0.0 plugin above shipped. Minification renames variables but keeps property names, so the check looks for these |
 
+These four are skipped for a desktop-only plugin. One more finding is not:
+
+| Finding | What it means |
+|---|---|
+| a dynamic `import()` of a Node builtin | `import("fs")`, `import("node:fs")`, `import("fs/promises")` or `import("electron")`: any name in Node's `builtinModules`, bare or with the `node:` prefix, subpaths included, plus `electron` and its subpaths. esbuild leaves such an import native when the builtin is external, and Obsidian cannot load it, on desktop too (`Failed to fetch dynamically imported module: node:fs`, `Failed to resolve module specifier 'fs'`). It runs for desktop-only plugins because desktop is where it fails |
+
+The check matches the text esbuild writes: `import(` followed by one string or template literal, with the quotes and spaces esbuild normalizes and any block comment before the literal (an unminified build keeps `/* webpackIgnore: true */`). A local `import("./x")`, `import("fsx")`, `import(name)`, `x.import("fs")` and a string such as `'import("fs")'` that esbuild prints in single quotes are not findings. A text match cannot tell code from prose, so a string or template literal that contains the exact words `import("fs")` after a space, or a legal comment with them, is reported; a false positive would block a release, so nothing looser than that shape is matched. A computed `import(name)` is not seen. Use `require("fs")` behind `Platform.isDesktop` instead, as [the scanner guide](scanner.md) describes.
 ## What the mobile load does
 
 The patterns above are text searches. They miss a Node global they do not list (`Buffer`, a `require("fs")` behind a helper) and flag code that never runs on a phone. So the production `main.js` is also executed, as the CommonJS module Obsidian loads, in a `node:vm` context with what a phone has and without what it lacks:
@@ -183,6 +190,20 @@ exit code: 1
 ```
 
 Read it from the top: the bundle was written, then the check found a Node-only reference and failed the build. Each `-` line names one finding, and the last line says what to check. A `process`, `node:` or `__dirname` line means your code or a dependency reaches for Node; a marker such as `LOG_TOKENS` means a dependency's Node build got bundled.
+
+### A dynamic import of a Node builtin
+
+The source calls `await import("node:fs")` behind `Platform.isDesktop`. It looks safe and fails on desktop at run time, so the build stops, also for `isDesktopOnly: true`:
+
+```text
+$ opdk build
+✓ build   hello-plugin: main.js 0.8 KiB
+✗ bundle  main.js has a dynamic import() of a Node builtin:
+            - import("node:fs")
+          A dynamic import() of a Node builtin fails in Obsidian, also on desktop: use require("fs") behind Platform.isDesktop (see docs/scanner.md).
+$ echo "exit code: $?"
+exit code: 1
+```
 
 ### A bundle that throws at load on a phone
 

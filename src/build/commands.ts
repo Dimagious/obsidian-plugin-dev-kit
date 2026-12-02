@@ -17,7 +17,7 @@ runs on phones), checks main.js for Node-only code, then loads it once as on a p
 Options:
   --vault [dir]  Build into a dev vault: unminified main.js in <dir>, plus a fresh
                  styles.css and manifest.json. <dir> defaults to $VAULT_PLUGIN
-                 (also written --vault=<dir>). No bundle check in this mode.
+                 (also written --vault=<dir>). Only the dynamic import() check runs in this mode.
                  Refuses a <dir> whose manifest.json holds another plugin id.
   --force        With --vault: overwrite <dir> even if it holds another plugin.
   --watch        With --vault: rebuild on changes to the sources, the CSS and
@@ -37,7 +37,8 @@ const assertUsage = `Usage: opdk assert-bundle [file]
 
 Fails if the built bundle (default: the build outfile, main.js) contains code that
 exists only under Node (process, node: imports, __dirname, the Node build of a
-dependency), because it would break on mobile. Skipped for desktop-only plugins.
+dependency), because it would break on mobile (skipped for desktop-only plugins), or a
+dynamic import() of a Node builtin, which fails in Obsidian on desktop too.
 `;
 
 export const buildCommand: Command = {

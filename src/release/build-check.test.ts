@@ -178,6 +178,21 @@ describe("the reproducibility check against the committed tree", () => {
         expect(group?.passed).not.toContain("loads on mobile");
     });
 
+    it.each([[false], [true]])("fails the build group on a dynamic import() of a Node builtin (desktop only: %s)", async (desktopOnly) => {
+        forcedOutput = 'async function f(){return await import("node:fs")}\n';
+        const results = await checkBuild(input({ reproducible: false, desktopOnly, build: resolveBuild({ mobileLoadCheck: false }) }));
+        const group = results.find((result) => result.group === "build");
+        expect(group?.problems).toEqual([
+            {
+                group: "build",
+                severity: "error",
+                message: "main.js has a dynamic import() of a Node builtin.",
+                hint: 'A dynamic import() of a Node builtin fails in Obsidian, also on desktop: use require("fs") behind Platform.isDesktop (see docs/scanner.md).',
+                details: ['- import("node:fs")'],
+            },
+        ]);
+    });
+
     it("attaches the build notes to the build group", async () => {
         const note = { group: "build" as const, severity: "warning" as const, message: "the script is not opdk build" };
         const ok = await checkBuild(input({ reproducible: false, buildNotes: [note] }));

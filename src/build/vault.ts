@@ -3,6 +3,7 @@ import path from "node:path";
 import { context } from "esbuild";
 import type { Reporter } from "../cli/reporter.js";
 import type { Manifest } from "../config/types.js";
+import { findNodeDynamicImports, NODE_DYNAMIC_IMPORT_HINT, nodeDynamicImportLines } from "./bundle-check.js";
 import { fileStamp } from "./css.js";
 import { CssImportError } from "./css-imports.js";
 import { runCssStep } from "./css-step.js";
@@ -34,7 +35,7 @@ export async function runVaultBuild(options: VaultBuildOptions): Promise<number>
     const vaultDir = path.resolve(cwd, options.dir);
     // The stylesheet the vault gets: the bundled one, or the hand-written styles.css of a plugin without src/styles.
     const stylesSource = path.resolve(cwd, build.css === false ? "styles.css" : build.css.outfile);
-    const state = { assetsFailed: false, hookFailed: false, watching: false };
+    const state = { assetsFailed: false, hookFailed: false, bundleFailed: false, watching: false };
     // The CSS files the last successful CSS step read; polled in watch mode so a new or removed import is tracked.
     const cssEntry = build.css === false ? undefined : path.resolve(cwd, build.css.entry);
     let cssInputs: readonly string[] = [];
@@ -187,7 +188,17 @@ export async function runVaultBuild(options: VaultBuildOptions): Promise<number>
                             await printMessages(result.warnings, "warning", options);
                             await printMessages(result.errors, "error", options);
                             if (result.errors.length === 0) {
-                                options.reporter.success("build", `${id}: built ${path.join(vaultDir, "main.js")}`);
+                                const mainFile = path.join(vaultDir, "main.js");
+                                options.reporter.success("build", `${id}: built ${mainFile}`);
+                                // The only bundle check of this mode: it fails in the dev vault the same way as in a release.
+                                const dynamicImports = findNodeDynamicImports(readFileSync(mainFile, "utf8"));
+                                state.bundleFailed = dynamicImports.length > 0;
+                                if (state.bundleFailed) {
+                                    options.reporter.failure("bundle", `${mainFile} has a dynamic import() of a Node builtin:`, {
+                                        details: nodeDynamicImportLines(dynamicImports),
+                                        hint: NODE_DYNAMIC_IMPORT_HINT,
+                                    });
+                                }
                             } else {
                                 options.reporter.failure("build", `${id}: build had ${String(result.errors.length)} error(s)`);
                             }
@@ -218,7 +229,7 @@ export async function runVaultBuild(options: VaultBuildOptions): Promise<number>
             buildFailed = true;
         }
         await ctx.dispose();
-        return buildFailed || state.assetsFailed || state.hookFailed ? 1 : 0;
+        return buildFailed || state.assetsFailed || state.hookFailed || state.bundleFailed ? 1 : 0;
     }
 
     const manifestFile = path.join(cwd, "manifest.json");

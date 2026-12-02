@@ -1,5 +1,9 @@
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { build } from "esbuild";
 import { describe, expect, it } from "vitest";
-import { findNodeOnlyReferences, unusuallyPackedLineLength } from "./bundle-check.js";
+import { findNodeDynamicImports, findNodeOnlyReferences, NODE_DYNAMIC_IMPORT_HINT, nodeDynamicImportLines, unusuallyPackedLineLength } from "./bundle-check.js";
 
 describe("unusuallyPackedLineLength", () => {
     it("flags a big bundle on one line and reports the average", () => {
@@ -72,5 +76,95 @@ describe("findNodeOnlyReferences", () => {
     it("reports every problem, not only the first", () => {
         const problems = findNodeOnlyReferences('process.env.LOG_TOKENS;require("node:fs");__dirname');
         expect(problems).toHaveLength(4);
+    });
+});
+
+describe("findNodeDynamicImports", () => {
+    it.each([
+        ['import("node:fs")', "node:fs"],
+        ['import("fs")', "fs"],
+        ['import("fs/promises")', "fs/promises"],
+        ['import("node:fs/promises")', "node:fs/promises"],
+        ['import("path")', "path"],
+        ['import("child_process")', "child_process"],
+        ['import("node:sqlite")', "node:sqlite"],
+        ['import("electron")', "electron"],
+        ['import("electron/renderer")', "electron/renderer"],
+        ["import('fs')", "fs"],
+        ["import(`fs`)", "fs"],
+        ['import ( "fs" )', "fs"],
+        ['const a=await import("fs");', "fs"],
+        ['Promise.resolve().then(()=>import("os"))', "os"],
+        ['x=()=>{return import("os")}', "os"],
+    ])("flags %s", (code, specifier) => {
+        expect(findNodeDynamicImports(code)).toEqual([specifier]);
+    });
+
+    it("names every distinct import once, in order of appearance", () => {
+        expect(findNodeDynamicImports('a=import("fs");b=import("os");c=import("fs");')).toEqual(["fs", "os"]);
+    });
+
+    it.each([
+        ['import("./x.js")'],
+        ['import("../fs")'],
+        ['import("fsx")'],
+        ['import("my-fs")'],
+        ['import("electronic")'],
+        ['import("obsidian")'],
+        ["import(name)"],
+        ["import(`./${name}`)"],
+        ['import("fs" + x)'],
+        ['require("fs")'],
+        ['import fs from "fs"'],
+        ['x.import("fs")'],
+        ['myimport("fs")'],
+        ['$import("fs")'],
+        ["var s='import(\"fs\")';"],
+        ['var s="import(\\"fs\\")";'],
+        [""],
+    ])("does not flag %s", (code) => {
+        expect(findNodeDynamicImports(code)).toEqual([]);
+    });
+
+    it("matches what esbuild really writes, minified and not", async () => {
+        const dir = mkdtempSync(path.join(tmpdir(), "opdk-dynamic-import-"));
+        try {
+            writeFileSync(
+                path.join(dir, "main.ts"),
+                'export async function f(n: string): Promise<unknown[]> {\n  return [await import( "node:fs" ), await import(\'fs/promises\'), await import(`electron`), await import("obsidian"), await import(n), \'import("os")\', await import(/* webpackIgnore: true */ "path")];\n}\n',
+            );
+            for (const minify of [true, false]) {
+                const result = await build({
+                    entryPoints: [path.join(dir, "main.ts")],
+                    bundle: true,
+                    write: false,
+                    platform: "browser",
+                    format: "cjs",
+                    minify,
+                    external: ["node:fs", "fs/promises", "electron", "obsidian", "path"],
+                    logLevel: "silent",
+                });
+                const code = result.outputFiles[0]?.text ?? "";
+                expect(code, `minify ${String(minify)}`).toContain('import("node:fs")');
+                expect(findNodeDynamicImports(code), `minify ${String(minify)}`).toEqual(["node:fs", "fs/promises", "electron", "path"]);
+            }
+        } finally {
+            rmSync(dir, { recursive: true, force: true });
+        }
+    });
+
+    it("documents a limit: prose with the exact call after a space inside a string is flagged", () => {
+        expect(findNodeDynamicImports("var s=`use import(\"fs\") here`;")).toEqual(["fs"]);
+        expect(findNodeDynamicImports("var s='use import(\"fs\") here';")).toEqual(["fs"]);
+    });
+});
+
+describe("nodeDynamicImportLines", () => {
+    it("names each import", () => {
+        expect(nodeDynamicImportLines(["fs", "node:os"])).toEqual(['- import("fs")', '- import("node:os")']);
+    });
+
+    it("carries the fix in the hint", () => {
+        expect(NODE_DYNAMIC_IMPORT_HINT).toBe('A dynamic import() of a Node builtin fails in Obsidian, also on desktop: use require("fs") behind Platform.isDesktop (see docs/scanner.md).');
     });
 });
