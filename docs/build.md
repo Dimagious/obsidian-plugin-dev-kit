@@ -91,6 +91,7 @@ All keys go under `build` in `opdk.config.mjs` and are optional. An unknown key 
 | `entry` | string | `"src/main.ts"` | Bundle entry |
 | `outfile` | string | `"main.js"` | Bundle output |
 | `minify` | boolean | `true` | Minify the release bundle. Vault builds are never minified |
+| `lineLimit` | number or `false` | `1000` | Wrap the release bundle at about this many characters per line, so the average line of the minified `main.js` stays far below 20000 characters (without a limit the longest lines run to tens or hundreds of thousands, and the directory scanner warns "File is unusually packed" for a file over 50 KB with lines averaging over 20000 characters). The limit is soft: esbuild breaks at the next token after it and splits long string literals with a backslash-newline continuation, so a line can run a few thousand characters over (3000 to 5000 seen with 1000). Costs about 0.1% of the size. `false` turns it off. Vault builds are not minified and ignore it |
 | `target` | string | `"es2020"` | esbuild target |
 | `external` | string[] | `[]` | Added to the always-external `obsidian`, `electron`, `@codemirror/state`, `@codemirror/view` |
 | `loader` | object | `{ ".css": "text" }` | esbuild loader per extension, for example `{ ".png": "dataurl" }`. Keys start with a dot. Your entries merge over the default, so an `import` of a `.css` file is a string unless you say otherwise |
@@ -228,5 +229,5 @@ $ opdk build --vault ~/vault/.obsidian/plugins/hello-plugin --watch
 
 ```text
 $ opdk build   # with build: { minfy: true } in opdk.config.mjs
-✗ opdk: command "build" failed: /Users/me/plugin/opdk.config.mjs: unknown key(s) in "build": minfy. Allowed keys: entry, outfile, minify, target, external, loader, css.
+✗ opdk: command "build" failed: /Users/me/plugin/opdk.config.mjs: unknown key(s) in "build": minfy. Allowed keys: entry, outfile, minify, lineLimit, target, external, loader, css.
 ```

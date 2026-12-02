@@ -37,6 +37,11 @@ export interface BuildConfig {
     readonly outfile?: string;
     /** Default `true`. */
     readonly minify?: boolean;
+    /**
+     * Soft line length limit for the release bundle, so a minified `main.js` is not one huge line
+     * (the directory scanner warns about an "unusually packed" file). Default `1000`; `false` turns it off.
+     */
+    readonly lineLimit?: number | false;
     /** esbuild target. Default `es2020`. */
     readonly target?: string;
     /** Added to the always-external `obsidian`, `electron`, `@codemirror/state`, `@codemirror/view`. */

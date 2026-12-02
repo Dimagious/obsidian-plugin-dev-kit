@@ -1,6 +1,6 @@
 import { BUILD_LOADERS, type BuildCssConfig, type BuildConfig, type BuildLoader } from "../config/types.js";
 
-const BUILD_KEYS = ["entry", "outfile", "minify", "target", "external", "loader", "css"];
+const BUILD_KEYS = ["entry", "outfile", "minify", "lineLimit", "target", "external", "loader", "css"];
 const CSS_KEYS = ["entry", "outfile"];
 
 /** Checks and copies the `build` section of `opdk.config.mjs`. Every error names the offending key. */
@@ -13,6 +13,7 @@ export function validateBuildConfig(value: unknown, source: string): BuildConfig
     const outfile = optionalString(value, "outfile", "build.outfile", source);
     const target = optionalString(value, "target", "build.target", source);
     const minify = optionalBoolean(value, "minify", "build.minify", source);
+    const lineLimit = optionalLineLimit(value, source);
     const external = optionalStringArray(value, "external", "build.external", source);
     const loader = optionalLoaders(value, source);
     const css = optionalCss(value, source);
@@ -20,11 +21,23 @@ export function validateBuildConfig(value: unknown, source: string): BuildConfig
         ...(entry !== undefined && { entry }),
         ...(outfile !== undefined && { outfile }),
         ...(minify !== undefined && { minify }),
+        ...(lineLimit !== undefined && { lineLimit }),
         ...(target !== undefined && { target }),
         ...(external !== undefined && { external }),
         ...(loader !== undefined && { loader }),
         ...(css !== undefined && { css }),
     };
+}
+
+function optionalLineLimit(build: Record<string, unknown>, source: string): number | false | undefined {
+    const value = own(build, "lineLimit");
+    if (value === undefined || value === false) {
+        return value;
+    }
+    if (typeof value !== "number" || !Number.isInteger(value) || value < 1) {
+        throw new Error(`${source}: "build.lineLimit" must be a positive whole number of characters or false.`);
+    }
+    return value;
 }
 
 function optionalCss(build: Record<string, unknown>, source: string): BuildCssConfig | false | undefined {

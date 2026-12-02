@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { build as esbuildBuild, formatMessages } from "esbuild";
-import { findNodeOnlyReferences } from "../build/bundle-check.js";
+import { findNodeOnlyReferences, unusuallyPackedLineLength } from "../build/bundle-check.js";
 import { buildCss } from "../build/css.js";
 import { toEsbuildOptions, type ResolvedBuild } from "../build/options.js";
 import { formatKib, isBuildFailure } from "../build/report.js";
@@ -117,6 +117,10 @@ function buildResult({ build, desktopOnly, buildNotes }: BuildCheckInput, built:
         if (references.length > 0) {
             problems.push(errorProblem("build", `${build.outfile} cannot run on mobile.`, "Check the esbuild platform: an Obsidian plugin bundles as `browser`. Set isDesktopOnly in manifest.json only if the plugin needs Node.", references.map((reference) => `- ${reference}`)));
         }
+    }
+    const packed = unusuallyPackedLineLength(built.mainJs.toString("utf8"));
+    if (packed !== undefined) {
+        problems.push(warningProblem("build", `${build.outfile} averages ${String(packed)} characters per line, and the directory scanner warns "File is unusually packed" above 20000 for a file over 50 KB.`, "Leave build.lineLimit at its default (1000) or set it to a number; false disables the wrapping."));
     }
     return { group: "build", passed: `production build of ${build.entry}: ${build.outfile} ${size}${desktopOnly ? "" : ", free of Node-only references"}`, problems };
 }
