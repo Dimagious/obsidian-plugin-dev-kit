@@ -5,7 +5,7 @@ const report = (stage: Stage, interrupted = false): ReturnType<typeof stopReport
 
 describe("stopReport", () => {
     it("always names the resume command", () => {
-        for (const stage of ["preflight", "gh", "tag", "release-lookup", "workflow", "verify", "publish", "latest", "branch"] as const) {
+        for (const stage of ["preflight", "gh", "tag", "release-lookup", "workflow", "draft-lookup", "verify", "publish", "latest", "branch"] as const) {
             expect(report(stage).resume).toBe("opdk release publish 1.2.3");
         }
     });
@@ -22,17 +22,22 @@ describe("stopReport", () => {
     });
 
     it("says the tag is on origin and the release not public while waiting and verifying", () => {
-        for (const stage of ["release-lookup", "workflow", "verify"] as const) {
+        for (const stage of ["release-lookup", "workflow", "draft-lookup", "verify"] as const) {
             expect(report(stage).state).toEqual(["The tag 1.2.3 is on origin.", "The release is not public (a draft at most).", "The branch main was not pushed."]);
         }
     });
 
     it("says the release is public when a stop comes after it became public (a resume after a failed branch push)", () => {
-        for (const stage of ["release-lookup", "workflow", "verify", "publish"] as const) {
+        for (const stage of ["release-lookup", "workflow", "draft-lookup", "verify", "publish"] as const) {
             const state = stopReport(stage, "1.2.3", "main", { interrupted: true, releasePublic: true }).state;
             expect(state).toEqual(["The tag 1.2.3 is on origin.", "The release 1.2.3 is public.", "The branch main was not pushed."]);
             expect(state.join(" ")).not.toContain("not public");
         }
+    });
+
+    it("names the draft lookup after the workflow succeeded", () => {
+        expect(report("draft-lookup").where).toBe("stopped while looking for the draft release");
+        expect(report("draft-lookup", true).where).toBe("interrupted while looking for the draft release");
     });
 
     it("names the lookup of the release after the tag push", () => {

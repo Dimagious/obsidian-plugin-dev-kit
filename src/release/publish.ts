@@ -32,6 +32,8 @@ export interface PublishInput {
     readonly appearMs: number;
     readonly pollMs: number;
     readonly clock: Clock;
+    /** How often to look for the draft once the workflow has succeeded, and the wait between looks. Default: `DRAFT_LOOKUP`, 25 looks 5 s apart (about 2 minutes). */
+    readonly draftLookup?: { readonly attempts: number; readonly delayMs: number };
     /** Ctrl+C handling: says where the flow stopped and how to resume, then exits with 130. */
     readonly interrupt?: InterruptHooks;
 }
@@ -39,6 +41,9 @@ export interface PublishInput {
 export const DEFAULT_TIMEOUT_MINUTES = 20;
 export const DEFAULT_APPEAR_MS = 3 * 60_000;
 export const DEFAULT_POLL_MS = 10_000;
+
+/** The draft shows up in the releases list after the run ends; a 30 s look proved too short in a real release, so look for up to 2 minutes. */
+const DRAFT_LOOKUP = { attempts: 25, delayMs: 5_000 } as const;
 
 /** After a `gh release edit`, GitHub lists the release as public at once; a short retry covers replication lag. */
 const LATEST_ATTEMPTS = 5;
@@ -167,7 +172,8 @@ async function flow(input: PublishInput, cleanups: CleanupSet, progress: Progres
         progress.enter("workflow");
         const finished = await waitForWorkflow({ gh, slug, version, commit: facts.commit, reporter, clock, timeoutMs: input.timeoutMs, appearMs: input.appearMs, pollMs: input.pollMs });
         runUrl = finished.url;
-        release = await findDraft(gh, slug, version, clock);
+        progress.enter("draft-lookup");
+        release = await findDraft(gh, slug, version, clock, reporter, input.draftLookup ?? DRAFT_LOOKUP);
     } else {
         reporter.info("wait", `the release ${version} is already public, so the workflow is not waited for`);
     }
@@ -208,15 +214,25 @@ async function flow(input: PublishInput, cleanups: CleanupSet, progress: Progres
     summary(reporter, { repo, version, release, runUrl, branch: facts.branch, branchPushed: pushedBranch === "pushed" });
 }
 
-async function findDraft(gh: RunGh, slug: RepoSlug, version: string, clock: Clock): Promise<ReleaseInfo> {
-    for (let attempt = 0; attempt < 6; attempt++) {
+async function findDraft(gh: RunGh, slug: RepoSlug, version: string, clock: Clock, reporter: Reporter, lookup: { readonly attempts: number; readonly delayMs: number }): Promise<ReleaseInfo> {
+    for (let attempt = 1; attempt <= lookup.attempts; attempt++) {
         const release = await fetchRelease(gh, slug, version);
         if (release !== undefined) {
             return release;
         }
-        await clock.sleep(5_000);
+        if (attempt === 1) {
+            const minutes = Math.max(1, Math.round(((lookup.attempts - 1) * lookup.delayMs) / 60_000));
+            reporter.info("wait", `the draft release is not listed yet; looking again for up to ${String(minutes)} min`);
+        }
+        if (attempt < lookup.attempts) {
+            await clock.sleep(lookup.delayMs);
+        }
     }
-    throw new StepFailure(`the workflow succeeded but there is no release for ${version}.`, "The release job's last step creates a draft release; read the run log. Fix the cause, then release a new patch version.", [], false);
+    // Resumable: the GitHub API is eventually consistent, so the draft may still appear after this stop.
+    throw new StepFailure(
+        `the workflow succeeded but there is no release for ${version} yet.`,
+        `The draft may still appear: run \`opdk release publish ${version}\` again in a minute. If it never does, read the run log: the release job's last step creates the draft.`,
+    );
 }
 
 function summary(reporter: Reporter, { repo, version, release, runUrl, branch, branchPushed }: { repo: string; version: string; release: ReleaseInfo; runUrl: string | undefined; branch: string; branchPushed: boolean }): void {
