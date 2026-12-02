@@ -89,6 +89,14 @@ describe("opdk build --vault (one shot)", { timeout: 15_000 }, () => {
         expect(ctx.err).toEqual([]);
     });
 
+    it("exits 1 on a dynamic import() of a Node builtin, with main.js still written to the vault", async () => {
+        plugin.write("src/main.ts", 'export default class P {\n    load() {\n        return import("electron");\n    }\n}\n');
+        const ctx = createContext(plugin.dir);
+        expect(await buildCommand.run(["--vault", vault], ctx)).toBe(1);
+        expect(inVault("main.js")).toContain('import("electron")');
+        expect(ctx.err.join("")).toContain(`✗ bundle  ${path.join(vault, "main.js")} has a dynamic import() of a Node builtin:\n            - import("electron")`);
+    });
+
     it("creates a vault folder whose parents do not exist yet and puts every file there", async () => {
         const target = path.join(vault, "not", "yet", "there");
         expect(await buildCommand.run(["--vault", target], createContext(plugin.dir))).toBe(0);

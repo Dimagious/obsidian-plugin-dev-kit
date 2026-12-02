@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { build as esbuildBuild, formatMessages } from "esbuild";
-import { findNodeOnlyReferences, unusuallyPackedLineLength } from "../build/bundle-check.js";
+import { findNodeDynamicImports, findNodeOnlyReferences, NODE_DYNAMIC_IMPORT_HINT, nodeDynamicImportLines, unusuallyPackedLineLength } from "../build/bundle-check.js";
 import { buildCss } from "../build/css.js";
 import { loadOnMobile, MOBILE_LOAD_HINT, MOBILE_LOAD_WARNING_HINT } from "../build/mobile-load.js";
 import { mobileLoadMessage, mobileLoadWarningMessage } from "../build/mobile-load-file.js";
@@ -114,6 +114,11 @@ export async function checkBuild(input: BuildCheckInput): Promise<GroupResult[]>
 async function buildResult({ build, desktopOnly, buildNotes }: BuildCheckInput, built: Built): Promise<GroupResult> {
     const problems: Problem[] = [...buildNotes];
     const size = formatKib(built.mainJs.length);
+    // Unlike the Node-only check below, this one applies to a desktop-only plugin too: Obsidian cannot load it there either.
+    const dynamicImports = findNodeDynamicImports(built.mainJs.toString("utf8"));
+    if (dynamicImports.length > 0) {
+        problems.push(errorProblem("build", `${build.outfile} has a dynamic import() of a Node builtin.`, NODE_DYNAMIC_IMPORT_HINT, nodeDynamicImportLines(dynamicImports)));
+    }
     if (!desktopOnly) {
         const references = findNodeOnlyReferences(built.mainJs.toString("utf8"));
         if (references.length > 0) {

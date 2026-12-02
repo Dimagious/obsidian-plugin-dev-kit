@@ -250,6 +250,35 @@ describe("opdk build", () => {
         expect(ctx.out.join("")).toContain("desktop only");
     });
 
+    it.each([[{}], [{ isDesktopOnly: true }]])("exits 1 on a dynamic import() of a Node builtin, also for the manifest %j", async (manifest) => {
+        plugin.cleanup();
+        ordinaryPlugin(manifest);
+        plugin.write("opdk.config.mjs", 'export default { build: { external: ["node:fs"] } };\n');
+        plugin.write("src/main.ts", 'export default class P {\n    async load() {\n        return [await import("node:fs"), await import("electron")];\n    }\n}\n');
+        const ctx = createContext(plugin.dir);
+        expect(await buildCommand.run([], ctx)).toBe(1);
+        expect(ctx.err.join("")).toBe(
+            [
+                "✗ bundle  main.js has a dynamic import() of a Node builtin:",
+                '            - import("node:fs")',
+                '            - import("electron")',
+                '          A dynamic import() of a Node builtin fails in Obsidian, also on desktop: use require("fs") behind Platform.isDesktop (see docs/scanner.md).',
+                "",
+            ].join("\n"),
+        );
+        // The bundle stays on disk, as with the other bundle check.
+        expect(existsSync(path.join(plugin.dir, "main.js"))).toBe(true);
+    });
+
+    it("lets a local dynamic import() and a require of a builtin through", async () => {
+        plugin.write("src/lazy.ts", "export const lazy = 1;\n");
+        plugin.write("src/main.ts", 'export default class P {\n    async load() {\n        return [await import("./lazy"), typeof require === "function" ? require("fs") : undefined];\n    }\n}\n');
+        plugin.write("opdk.config.mjs", 'export default { build: { external: ["fs"], mobileLoadCheck: false } };\n');
+        const ctx = createContext(plugin.dir);
+        expect(await buildCommand.run([], ctx)).toBe(0);
+        expect(ctx.err).toEqual([]);
+    });
+
     it("fails on a missing CSS import and names the importing file", async () => {
         plugin.write("src/styles/main.css", '@import "./gone.css";');
         await expect(buildCommand.run([], createContext(plugin.dir))).rejects.toThrow("main.css: @import \"./gone.css\" not found");
@@ -350,6 +379,30 @@ describe("opdk assert-bundle", () => {
         const ctx = createContext(plugin.dir);
         expect(await assertBundleCommand.run([], ctx)).toBe(0);
         expect(ctx.out.join("")).toContain("desktop only");
+    });
+
+    it("fails on a dynamic import() of a Node builtin even for a desktop-only plugin", async () => {
+        plugin.cleanup();
+        ordinaryPlugin({ isDesktopOnly: true });
+        plugin.write("main.js", 'async function f(){return await import("node:fs")}');
+        const ctx = createContext(plugin.dir);
+        expect(await assertBundleCommand.run([], ctx)).toBe(1);
+        expect(ctx.err.join("")).toContain('✗ bundle  main.js has a dynamic import() of a Node builtin:\n            - import("node:fs")');
+    });
+
+    it("fails on a dynamic import() of a Node builtin for a mobile plugin too", async () => {
+        plugin.write("main.js", 'import("fs/promises")');
+        const ctx = createContext(plugin.dir);
+        expect(await assertBundleCommand.run([], ctx)).toBe(1);
+        expect(ctx.err.join("")).toContain('- import("fs/promises")');
+    });
+
+    it("still fails a missing file for a desktop-only plugin", async () => {
+        plugin.cleanup();
+        ordinaryPlugin({ isDesktopOnly: true });
+        const ctx = createContext(plugin.dir);
+        expect(await assertBundleCommand.run([], ctx)).toBe(1);
+        expect(ctx.err.join("")).toContain("main.js is missing");
     });
 
     it.each([["--bogus"], ["a.js", "b.js"]])("rejects the arguments %j", async (...args) => {

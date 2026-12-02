@@ -14,6 +14,8 @@
  * the built file has to be checked instead.
  */
 
+import { builtinModules } from "node:module";
+
 /** Each pattern is something that only exists under Node. */
 const FORBIDDEN: readonly { readonly re: RegExp; readonly what: string }[] = [
     { re: /\bprocess\s*\.\s*(env|emitWarning|platform|version|cwd|argv)\b/, what: "a `process` reference" },
@@ -42,6 +44,46 @@ export function findNodeOnlyReferences(code: string): string[] {
         }
     }
     return problems;
+}
+
+/**
+ * `import("fs")` stays a native dynamic import when esbuild bundles for the browser platform with the builtin
+ * external, and Obsidian cannot load it, also on desktop: `Failed to fetch dynamically imported module: node:fs`,
+ * `Failed to resolve module specifier 'fs'`. `require("fs")` works. So this check applies to desktop-only plugins
+ * as well, unlike the Node-only check above.
+ *
+ * It matches the shape esbuild emits: `import(` directly followed by one string literal (esbuild normalizes quotes
+ * to double, or backticks for a template, and drops the whitespace when minifying). The lookbehind skips a
+ * property call (`x.import("fs")`), an identifier ending in `import`, and a string that starts right before the
+ * word (esbuild prints a string holding double quotes with single quotes, so `'import("fs")'` is text, not code).
+ * A text match cannot tell code from prose in general: a string or template literal that contains the exact text
+ * `import("fs")` after a space is still reported, and so is a legal comment. A false positive blocks
+ * a release, so only this shape is matched; a computed `import(name)` is not seen at all.
+ */
+const DYNAMIC_IMPORT = /(?<![\w$.'"`])import\s*\(\s*(?:\/\*[\s\S]*?\*\/\s*)*(["'`])([^"'`\\\s]+)\1\s*\)/g;
+
+const isNodeSpecifier = (specifier: string): boolean =>
+    specifier.startsWith("node:") || builtinModules.includes(specifier) || specifier === "electron" || specifier.startsWith("electron/");
+
+/** Returns each distinct specifier that the bundle imports with a dynamic `import()` and that is a Node builtin or `electron`. */
+export function findNodeDynamicImports(code: string): string[] {
+    const found = new Set<string>();
+    for (const match of code.matchAll(DYNAMIC_IMPORT)) {
+        const specifier = match[2];
+        if (specifier !== undefined && isNodeSpecifier(specifier)) {
+            found.add(specifier);
+        }
+    }
+    return [...found];
+}
+
+/** The fix, shared by `opdk build`, `opdk assert-bundle`, `opdk build --vault` and `opdk release check`. */
+export const NODE_DYNAMIC_IMPORT_HINT =
+    'A dynamic import() of a Node builtin fails in Obsidian, also on desktop: use require("fs") behind Platform.isDesktop (see docs/scanner.md).';
+
+/** One line per specifier found, naming the import. */
+export function nodeDynamicImportLines(specifiers: readonly string[]): string[] {
+    return specifiers.map((specifier) => `- import(${JSON.stringify(specifier)})`);
 }
 
 /** The directory scanner's limits for "File is unusually packed": a bundle over 50 KB whose average line is over 20000 characters. */

@@ -9,12 +9,12 @@ Run all commands from the plugin root. The plugin id and name always come from `
 
 ## Commands
 
-- `opdk build`: CSS, then esbuild, then the bundle check, then the mobile load (runs `main.js` once in a `node:vm` context shaped like Obsidian on a phone). Exits 1 on esbuild errors or a failed check.
-- `opdk build --vault [dir]` (also `--vault=<dir>`): unminified `main.js` in `dir` (default `$VAULT_PLUGIN`), then rebuilds `styles.css` and copies `styles.css` and `manifest.json` there. No bundle check and no mobile load. Without `dir` and `VAULT_PLUGIN` it fails and prints the example with the plugin id. With `build.css: false` it copies a `styles.css` from the plugin root if there is one.
+- `opdk build`: CSS, then esbuild, then the bundle check (a dynamic `import()` of a Node builtin always, Node-only code unless the plugin is desktop-only), then the mobile load (runs `main.js` once in a `node:vm` context shaped like Obsidian on a phone). Exits 1 on esbuild errors or a failed check.
+- `opdk build --vault [dir]` (also `--vault=<dir>`): unminified `main.js` in `dir` (default `$VAULT_PLUGIN`), then rebuilds `styles.css` and copies `styles.css` and `manifest.json` there. Only the dynamic `import()` check runs (exit 1 on a hit), no Node-only check and no mobile load. Without `dir` and `VAULT_PLUGIN` it fails and prints the example with the plugin id. With `build.css: false` it copies a `styles.css` from the plugin root if there is one.
   - Caution: `VAULT_PLUGIN` is usually exported in your shell and points at a real dev vault. The command logs `vault target <dir> (from --vault | from VAULT_PLUGIN)` and refuses (exit 1, nothing written) a `dir` whose `manifest.json` holds another plugin id. `--force` overrides that. It also refuses a `dir` that resolves to the plugin root or starts with `~` (not expanded), even with `--force`. When testing or demoing, pass an explicit temp dir or run with `env -u VAULT_PLUGIN`; never use `--force` against a real vault.
 - `opdk build --vault [dir] --watch`: the same, rebuilt on changes to the sources, the CSS entry and every file it imports (polled every 300 ms), and `manifest.json`. If the CSS entry is missing at start it prints `no <entry>, CSS not watched` once. Ctrl+C stops it. `opdk.config.mjs` is read once, so restart watch after editing it. `--watch` without `--vault` is an error.
 - `opdk build-css`: only the CSS step. Exits 1 when the CSS entry does not exist. With `css: false` it prints that CSS is disabled and exits 0.
-- `opdk assert-bundle [file]`: only the check. `file` defaults to the build outfile.
+- `opdk assert-bundle [file]`: only the bundle check. `file` defaults to the build outfile.
 
 ## Not configurable
 
@@ -64,7 +64,8 @@ How to read it:
 
 - A `process` / `node:` / `__dirname` line means the bundle reaches for Node. Find which dependency: search `main.js` for the text, or bundle without minify (`build.minify: false`) and read around the match.
 - A marker line (`LOG_TOKENS`, `LOG_STREAM`, `emitWarning`) means a dependency's Node build got in. Check that nothing sets the platform to `node` (old scripts, `esbuild.config.mjs`), that the dependency has a `browser` or `default` export condition, or replace it.
-- If the plugin really is desktop only, set `"isDesktopOnly": true` in `manifest.json`; the check is then skipped.
+- If the plugin really is desktop only, set `"isDesktopOnly": true` in `manifest.json`; the Node-only check is then skipped.
+- `✗ bundle  main.js has a dynamic import() of a Node builtin:` followed by `- import("node:fs")` (or `fs`, `fs/promises`, `electron`, ...) is not a mobile problem: Obsidian cannot load such an import on desktop either, so this check also runs for `isDesktopOnly: true` and in vault builds. Replace it with `require("fs")` (bare name) behind `Platform.isDesktop` and add the builtin to `build.external`.
 
 ## Migrating a plugin's build scripts
 
