@@ -9,8 +9,8 @@ Run all commands from the plugin root. The plugin id and name always come from `
 
 ## Commands
 
-- `opdk build`: CSS, then esbuild, then the bundle check. Exits 1 on esbuild errors or a failed check.
-- `opdk build --vault [dir]` (also `--vault=<dir>`): unminified `main.js` in `dir` (default `$VAULT_PLUGIN`), then rebuilds `styles.css` and copies `styles.css` and `manifest.json` there. No bundle check. Without `dir` and `VAULT_PLUGIN` it fails and prints the example with the plugin id. With `build.css: false` it copies a `styles.css` from the plugin root if there is one.
+- `opdk build`: CSS, then esbuild, then the bundle check, then the mobile load (runs `main.js` once in a `node:vm` context shaped like Obsidian on a phone). Exits 1 on esbuild errors or a failed check.
+- `opdk build --vault [dir]` (also `--vault=<dir>`): unminified `main.js` in `dir` (default `$VAULT_PLUGIN`), then rebuilds `styles.css` and copies `styles.css` and `manifest.json` there. No bundle check and no mobile load. Without `dir` and `VAULT_PLUGIN` it fails and prints the example with the plugin id. With `build.css: false` it copies a `styles.css` from the plugin root if there is one.
   - Caution: `VAULT_PLUGIN` is usually exported in your shell and points at a real dev vault. The command logs `vault target <dir> (from --vault | from VAULT_PLUGIN)` and refuses (exit 1, nothing written) a `dir` whose `manifest.json` holds another plugin id. `--force` overrides that. It also refuses a `dir` that resolves to the plugin root or starts with `~` (not expanded), even with `--force`. When testing or demoing, pass an explicit temp dir or run with `env -u VAULT_PLUGIN`; never use `--force` against a real vault.
 - `opdk build --vault [dir] --watch`: the same, rebuilt on changes to the sources, the CSS entry and every file it imports (polled every 300 ms), and `manifest.json`. If the CSS entry is missing at start it prints `no <entry>, CSS not watched` once. Ctrl+C stops it. `opdk.config.mjs` is read once, so restart watch after editing it. `--watch` without `--vault` is an error.
 - `opdk build-css`: only the CSS step. Exits 1 when the CSS entry does not exist. With `css: false` it prints that CSS is disabled and exits 0.
@@ -32,6 +32,7 @@ Platform `browser`, format `cjs`, the footer `module.exports = module.exports.de
 | `external` | `[]` (added to the externals above) |
 | `loader` | `{ ".css": "text" }`; your entries merge over it, for example `{ ".png": "dataurl" }` |
 | `css` | `{ entry: "src/styles/main.css", outfile: "styles.css" }`, or `false` to skip. |
+| `mobileLoadCheck` | `true` (`false` opts out of the mobile load in `opdk build` and `opdk release check`) |
 
 ```js
 import { defineConfig } from "obsidian-plugin-dev-kit";
@@ -39,6 +40,10 @@ export default defineConfig({ build: { loader: { ".png": "dataurl" } } });
 ```
 
 If the CSS entry does not exist (a hand-written CSS script may fail with ENOENT here), `opdk build` prints a `·` line "no src/styles/main.css, keeping styles.css as is" (once per `--watch` run) and keeps a hand-written `styles.css`; with no `styles.css` either it prints `!` and the plugin ships no stylesheet. A plugin with only a hand-written `styles.css` can set `css: false` to skip the step. Watch survives a compile error or a broken CSS `@import` and recovers when the file is fixed or a missing `@import` target is created. A missing `@import` or an import cycle in CSS is an error naming the files.
+
+## The mobile load failure
+
+`✗ mobile  main.js throws at load on mobile: ReferenceError: Buffer is not defined` means the top level of the production `main.js` threw in a context that has no `Buffer`, `process`, `global` or Node builtins (`require("fs")` is `undefined`) and has `Platform.isMobile: true`. Fix the plugin: put the Node access behind `Platform.isDesktop` or into a module only a desktop path imports. The top level runs and so do the promise callbacks it queues (the plugin class is not instantiated, timers never fire), with a 3 second limit. A promise it leaves rejected is only a warning (`! mobile`): Obsidian logs it and still loads the plugin. Skipped for `isDesktopOnly: true`, for vault builds and with `build.mobileLoadCheck: false`. If the error names a web or Obsidian global a phone really has, that is a kit bug: report it, set `build.mobileLoadCheck: false` for now, do not weaken the check.
 
 ## The mobile-bundle failure
 

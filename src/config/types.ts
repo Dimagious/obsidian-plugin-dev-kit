@@ -50,6 +50,11 @@ export interface BuildConfig {
     readonly loader?: Readonly<Record<string, BuildLoader>>;
     /** CSS bundler settings, or `false` to skip the CSS step. */
     readonly css?: BuildCssConfig | false;
+    /**
+     * Load the production `main.js` in a context shaped like Obsidian on a phone and fail when its top level throws.
+     * Default `true`; `false` opts out. Skipped for a desktop-only plugin and for vault builds.
+     */
+    readonly mobileLoadCheck?: boolean;
 }
 
 /** `scan` section. It has no keys: every file the scanner reads counts (`scan.ignore` was removed). */

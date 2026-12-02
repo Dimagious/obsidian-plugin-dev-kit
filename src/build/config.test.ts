@@ -18,6 +18,7 @@ describe("validateBuildConfig", () => {
             external: ["yaml"],
             loader: { ".png": "dataurl" },
             css: { entry: "css/main.css", outfile: "styles.css" },
+            mobileLoadCheck: false,
         };
         expect(check(config)).toEqual(config);
     });
@@ -55,6 +56,8 @@ describe("validateBuildConfig", () => {
         [{ outfile: false }, "build.outfile"],
         [{ target: 6 }, "build.target"],
         [{ minify: "yes" }, "build.minify"],
+        [{ mobileLoadCheck: "no" }, "build.mobileLoadCheck"],
+        [{ mobileLoadCheck: 0 }, "build.mobileLoadCheck"],
         [{ lineLimit: true }, "build.lineLimit"],
         [{ lineLimit: 0 }, "build.lineLimit"],
         [{ lineLimit: -5 }, "build.lineLimit"],

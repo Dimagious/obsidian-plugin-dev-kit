@@ -14,7 +14,7 @@ Every Obsidian plugin needs the same tooling around its code: a bundle that also
 
 | Module | What it does |
 |---|---|
-| Build | esbuild for the browser platform, so the bundle works on mobile, plus a check that fails if Node-only code gets into `main.js`; CSS build; copy into a dev vault in watch mode |
+| Build | esbuild for the browser platform, so the bundle works on mobile, plus a check that fails if Node-only code gets into `main.js` and a load of `main.js` in a phone-shaped context; CSS build; copy into a dev vault in watch mode |
 | Scanner and lint | `opdk scan` runs the community plugin scanner's ESLint configuration and its CSS, source and manifest checks before you release, with `eslint-plugin-obsidianmd` pinned in one place; `obsidianPlugin()` gives your own `eslint.config.mjs` the same base |
 | Release | `opdk release check` for CI and before a tag: versions in `package.json`, `manifest.json`, `package-lock.json` and `versions.json`, the manifest rules of the official Obsidian action, a CHANGELOG section, one kit release in `package.json`, the lockfile and the workflow pins, a production build built twice (working tree and committed tree) and compared, and the `minAppVersion` against the API the code calls. `opdk release patch` (or `minor`, `major`, `X.Y.Z`) refuses commits that `origin` has not seen, runs the plugin's `npm test`, bumps the files, moves the `[Unreleased]` notes under the new version, commits and tags, pushes only the tag, waits for the kit's reusable GitHub workflow, verifies its draft release (files, bytes against a local build of the tag, notes, build provenance), publishes it and only then pushes the branch. Release notes come from the CHANGELOG, and no zip is made unless asked |
 | Reusable CI | `plugin-ci.yml`, a reusable GitHub workflow: lint, typecheck, tests, `opdk scan`, `opdk release check`, build and bundle upload, with a read-only token, actions pinned to commit SHAs and a pinned runner |
@@ -38,7 +38,7 @@ Install size, measured on 2026-11-16: the package is 396 KB packed and 1.3 MB un
 
 ## Build
 
-`opdk build` builds your plugin's CSS, bundles it with esbuild for the browser platform, and then checks `main.js` for code that only exists under Node. A plugin whose build passed `--platform=node` failed on every phone: esbuild took the `node` branch of the `yaml` package and bundled code that reads `process.env`. Desktop Obsidian has `process`, so only mobile showed it. The platform is fixed here, and the check fails the build if Node-only code gets in anyway.
+`opdk build` builds your plugin's CSS, bundles it with esbuild for the browser platform, checks `main.js` for code that only exists under Node, and then loads it once in a stand-in for Obsidian on a phone. A plugin whose build passed `--platform=node` failed on every phone: esbuild took the `node` branch of the `yaml` package and bundled code that reads `process.env`. Desktop Obsidian has `process`, so only mobile showed it. The platform is fixed here, and the checks fail the build if Node-only code gets in anyway or the top level of `main.js` throws on a phone.
 
 ![Terminal: opdk build prints the CSS step, the bundle size and "free of Node-only references", then ls shows main.js and styles.css](docs/media/build.gif)
 

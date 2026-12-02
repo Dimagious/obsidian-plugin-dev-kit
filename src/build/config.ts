@@ -1,6 +1,6 @@
 import { BUILD_LOADERS, type BuildCssConfig, type BuildConfig, type BuildLoader } from "../config/types.js";
 
-const BUILD_KEYS = ["entry", "outfile", "minify", "lineLimit", "target", "external", "loader", "css"];
+const BUILD_KEYS = ["entry", "outfile", "minify", "lineLimit", "target", "external", "loader", "css", "mobileLoadCheck"];
 const CSS_KEYS = ["entry", "outfile"];
 
 /** Checks and copies the `build` section of `opdk.config.mjs`. Every error names the offending key. */
@@ -17,6 +17,7 @@ export function validateBuildConfig(value: unknown, source: string): BuildConfig
     const external = optionalStringArray(value, "external", "build.external", source);
     const loader = optionalLoaders(value, source);
     const css = optionalCss(value, source);
+    const mobileLoadCheck = optionalBoolean(value, "mobileLoadCheck", "build.mobileLoadCheck", source);
     return {
         ...(entry !== undefined && { entry }),
         ...(outfile !== undefined && { outfile }),
@@ -26,6 +27,7 @@ export function validateBuildConfig(value: unknown, source: string): BuildConfig
         ...(external !== undefined && { external }),
         ...(loader !== undefined && { loader }),
         ...(css !== undefined && { css }),
+        ...(mobileLoadCheck !== undefined && { mobileLoadCheck }),
     };
 }
 

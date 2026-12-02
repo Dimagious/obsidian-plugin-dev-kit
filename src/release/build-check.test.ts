@@ -1,5 +1,7 @@
-import { writeFileSync } from "node:fs";
+import { existsSync, writeFileSync } from "node:fs";
+import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { MOBILE_LOAD_HINT, MOBILE_LOAD_WARNING_HINT } from "../build/mobile-load.js";
 import { resolveBuild } from "../build/options.js";
 import { createContext, createPluginFixture, type PluginFixture } from "../test-support/plugin-fixture.js";
 import { writePluginFiles } from "../test-support/release-fixture.js";
@@ -10,12 +12,14 @@ import { CleanupSet } from "./interrupt.js";
 // A bundler whose output changes with every call, as one that inlines a timestamp would: the real esbuild is deterministic.
 let calls = 0;
 let forcedOutput: string | undefined;
+let outputDirs: string[] = [];
 vi.mock("esbuild", async (importOriginal) => {
     const original = await importOriginal<typeof import("esbuild")>();
     return {
         ...original,
         build: vi.fn((options: { outfile?: string }) => {
             calls++;
+            outputDirs.push(path.dirname(options.outfile ?? ""));
             writeFileSync(options.outfile ?? "", forcedOutput ?? `var built = ${String(calls)};\n`);
             return Promise.resolve({ errors: [], warnings: [] });
         }),
@@ -28,6 +32,7 @@ afterEach(() => {
     plugin = undefined;
     calls = 0;
     forcedOutput = undefined;
+    outputDirs = [];
 });
 
 describe("the reproducibility check", () => {
@@ -106,12 +111,71 @@ describe("the reproducibility check against the committed tree", () => {
     });
 
     it("warns, without failing, when the build is a few huge lines", async () => {
-        forcedOutput = "a".repeat(60_000);
+        forcedOutput = `var a="${"a".repeat(59_991)}";`;
         const results = await checkBuild(input({ reproducible: false }));
         const [problem] = results.find((result) => result.group === "build")?.problems ?? [];
         expect(problem?.severity).toBe("warning");
         expect(problem?.message).toContain("averages 60000 characters per line");
         expect(problem?.hint).toContain("build.lineLimit");
+    });
+
+    it("fails the build group when main.js throws at load on mobile, and says how to fix it", async () => {
+        forcedOutput = "var size = Buffer.byteLength('abc');\n";
+        const results = await checkBuild(input({ reproducible: false }));
+        const group = results.find((result) => result.group === "build");
+        expect(group?.problems).toEqual([
+            {
+                group: "build",
+                severity: "error",
+                message: "main.js throws at load on mobile: ReferenceError: Buffer is not defined",
+                hint: MOBILE_LOAD_HINT,
+            },
+        ]);
+        expect(MOBILE_LOAD_HINT).toContain("If this global exists in Obsidian, the kit is missing it");
+    });
+
+    it("warns, and still passes the load, when a promise of the top level rejects", async () => {
+        forcedOutput = "globalThis.ready = (async () => Buffer.from('x'))();\n";
+        const results = await checkBuild(input({ reproducible: false }));
+        const group = results.find((result) => result.group === "build");
+        expect(group?.problems).toEqual([
+            {
+                group: "build",
+                severity: "warning",
+                message: "main.js loads on mobile, but a promise from its top level rejected: ReferenceError: Buffer is not defined",
+                hint: MOBILE_LOAD_WARNING_HINT,
+            },
+        ]);
+        expect(group?.passed).toContain("loads on mobile");
+    });
+
+    it("removes its temp folders when the mobile load fails, warns or never ends", async () => {
+        for (const output of ["var size = Buffer.byteLength('abc');\n", "globalThis.ready = (async () => Buffer.from('x'))();\n", "Promise.resolve().then(() => { for (;;) {} });\n"]) {
+            forcedOutput = output;
+            outputDirs = [];
+            await checkBuild(input({ reproducible: true, build: resolveBuild({}) }));
+            expect(outputDirs.length).toBeGreaterThan(0);
+            for (const dir of outputDirs) {
+                expect(existsSync(dir), `${dir} for ${output}`).toBe(false);
+            }
+        }
+    }, 30_000);
+
+    it("reports a clean mobile load in the passed line", async () => {
+        const results = await checkBuild(input({ reproducible: false }));
+        const group = results.find((result) => result.group === "build");
+        expect(group?.problems).toEqual([]);
+        expect(group?.passed).toContain("free of Node-only references, loads on mobile");
+    });
+
+    it("does not load the bundle for a desktop-only plugin or with build.mobileLoadCheck: false", async () => {
+        forcedOutput = "var size = Buffer.byteLength('abc');\n";
+        const desktop = await checkBuild(input({ reproducible: false, desktopOnly: true }));
+        expect(desktop.find((result) => result.group === "build")?.problems).toEqual([]);
+        const optedOut = await checkBuild(input({ reproducible: false, build: resolveBuild({ mobileLoadCheck: false }) }));
+        const group = optedOut.find((result) => result.group === "build");
+        expect(group?.problems).toEqual([]);
+        expect(group?.passed).not.toContain("loads on mobile");
     });
 
     it("attaches the build notes to the build group", async () => {

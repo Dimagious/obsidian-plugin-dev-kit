@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createContext, createPluginFixture, type PluginFixture } from "../test-support/plugin-fixture.js";
 import { assertBundleCommand, buildCommand, buildCommands, buildCssCommand } from "./commands.js";
 import { CJS_FOOTER } from "./options.js";
+import { MOBILE_LOAD_HINT } from "./mobile-load.js";
 import { findNodeOnlyReferences } from "./bundle-check.js";
 
 // Real ESLint, git and esbuild runs: they miss the 5 s default when suites share the machine. Per file, so the global default stays.
@@ -56,6 +57,8 @@ describe("opdk build", () => {
         expect(out).toContain("✓ css     src/styles/main.css -> styles.css (2 files, 4 lines)");
         expect(out).toMatch(/✓ build {3}fixture-plugin: main\.js \d+\.\d KiB/);
         expect(out).toContain("✓ bundle  main.js is free of Node-only references");
+        expect(out).toContain("✓ mobile  main.js loads on mobile");
+        expect(out.indexOf("✓ bundle")).toBeLessThan(out.indexOf("✓ mobile"));
         expect(ctx.err).toEqual([]);
     });
 
@@ -174,6 +177,61 @@ describe("opdk build", () => {
             ].join("\n"),
         );
         expect(ctx.out.join("")).not.toContain("✗");
+    });
+
+    it("exits 1 when the top level of main.js throws on mobile, with the error and the fix", async () => {
+        // The text patterns do not see this one: `Buffer` is not on the list, but it does not exist on a phone.
+        plugin.write("src/main.ts", "export const size = Buffer.byteLength(String(Date.now()));\nexport default class P {}\n");
+        const ctx = createContext(plugin.dir);
+        expect(await buildCommand.run([], ctx)).toBe(1);
+        expect(ctx.err.join("")).toBe(
+            [
+                "✗ mobile  main.js throws at load on mobile: ReferenceError: Buffer is not defined",
+                `          ${MOBILE_LOAD_HINT}`,
+                "",
+            ].join("\n"),
+        );
+        expect(ctx.out.join("")).toContain("✓ bundle");
+        expect(read("main.js")).toContain("Buffer");
+    });
+
+    it("passes the same Node access when it is guarded by Platform.isDesktop", async () => {
+        plugin.write(
+            "src/main.ts",
+            'import { Platform } from "obsidian";\nexport const size = Platform.isDesktop ? Buffer.byteLength("abc") : 0;\nexport default class P {}\n',
+        );
+        const ctx = createContext(plugin.dir);
+        expect(await buildCommand.run([], ctx)).toBe(0);
+        expect(ctx.out.join("")).toContain("✓ mobile  main.js loads on mobile");
+    });
+
+    it("skips the mobile load with build.mobileLoadCheck: false and says so", async () => {
+        plugin.write("src/main.ts", "export const size = Buffer.byteLength('a');\nexport default class P {}\n");
+        plugin.write("opdk.config.mjs", "export default { build: { mobileLoadCheck: false } };\n");
+        const ctx = createContext(plugin.dir);
+        expect(await buildCommand.run([], ctx)).toBe(0);
+        expect(ctx.out.join("")).toContain('disabled by "build.mobileLoadCheck: false"');
+    });
+
+    it("warns, and exits 0, when a promise of the top level rejects", async () => {
+        plugin.write("src/main.ts", "export const ready = (async () => Buffer.from('x'))();\nexport default class P {}\n");
+        const ctx = createContext(plugin.dir);
+        expect(await buildCommand.run([], ctx)).toBe(0);
+        const out = ctx.out.join("");
+        expect(out).toContain("! mobile  main.js loads on mobile, but a promise from its top level rejected: ReferenceError: Buffer is not defined");
+        expect(out).toContain("Obsidian logs this and still loads the plugin");
+        expect(ctx.err.join("")).toBe("");
+    });
+
+    it("skips the mobile load for a desktop-only plugin", async () => {
+        plugin.cleanup();
+        ordinaryPlugin({ isDesktopOnly: true });
+        plugin.write("src/main.ts", "export const size = Buffer.byteLength('a');\nexport default class P {}\n");
+        const ctx = createContext(plugin.dir);
+        expect(await buildCommand.run([], ctx)).toBe(0);
+        const out = ctx.out.join("");
+        expect(out).toContain("is desktop only: skipping the mobile load");
+        expect(out).not.toContain("✓ mobile");
     });
 
     it("says '1 file, 1 line' in the singular", async () => {
