@@ -50,7 +50,7 @@ In `package.json`:
     "dev:vault": "opdk build --vault --watch"
   },
   "devDependencies": {
-    "obsidian-plugin-dev-kit": "github:Dimagious/obsidian-plugin-dev-kit#v0.6.0"
+    "obsidian-plugin-dev-kit": "github:Dimagious/obsidian-plugin-dev-kit#v0.7.0"
   }
 }
 ```

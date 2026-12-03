@@ -4,6 +4,8 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-03
+
 ### Added
 
 - `opdk build`, `opdk build --vault`, `opdk assert-bundle` and `opdk release check` fail when `main.js` contains a dynamic `import()` of a Node builtin (`import("fs")`, `import("node:fs")`, `import("fs/promises")`, ...) or of `electron`: `main.js has a dynamic import() of a Node builtin`, naming each import and the fix (`require("fs")` behind `Platform.isDesktop`). Obsidian cannot load such an import, also on desktop, so unlike the Node-only check this one runs for `isDesktopOnly: true` too. It matches the text esbuild writes, so a local `import("./x")`, `import("fsx")` and a string that starts with the call pass; prose that contains the call further on is reported. `opdk assert-bundle` on a missing file now fails for a desktop-only plugin too (it used to skip). See [docs/build.md](docs/build.md).
