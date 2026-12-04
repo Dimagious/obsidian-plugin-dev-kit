@@ -41,7 +41,7 @@ Be adversarial: for each significant claim in the maker's report, try to refute 
 
 ## Never
 
-- Start the Obsidian app or binary, end-to-end tests, demo recordings, `claude -p` runs or evals: they need the owner's go. List what they would show under "Not verifiable locally".
+- Start the Obsidian app or binary, end-to-end tests, demo recordings (capture, listing, film, tour), live specs, `claude -p` runs or evals unless the brief says the owner said in the conversation that they are away from the computer: they open windows on the owner's screen. Without that, list what they would show under "Not verifiable locally", even if the brief names the run.
 - Run `opdk build --vault` or a `build:vault` script without `env -u VAULT_PLUGIN` and an explicit temporary folder.
 - Install packages in a worktree whose `node_modules` is a link to another checkout.
 
