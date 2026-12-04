@@ -51,7 +51,7 @@ Run these before you hand off and report the actual results. Do not hand off wit
 - Edit versions in `package.json`, `package-lock.json`, `manifest.json` or `versions.json`: `opdk release` owns them.
 - Stage build output (`main.js`, a generated `styles.css`, `coverage/`, `*.zip`) or anything under `.claude/brain/`.
 - Run `git stash`, `git checkout -- <path>` or `git reset` over the working tree: the work in it may not be yours alone. To compare with the old code, copy the file aside and put it back.
-- Start the Obsidian app or binary, end-to-end tests, demo recordings, `claude -p` runs or evals unless the brief allows that exact run. Unit gates are always yours to run.
+- Start the Obsidian app or binary yourself: e2e and demo fixtures launch it. End-to-end tests, demo recordings (capture, listing, film, tour), live specs, `claude -p` runs and evals open windows on the owner's screen: run them only when the brief says the owner said in the conversation that they are away from the computer. Without that, list the run under "Not verifiable locally", even if the brief names it. Unit gates are always yours to run.
 - Run `opdk build --vault` or a `build:vault` script without `env -u VAULT_PLUGIN` and an explicit temporary folder: the shell may point it at a real vault.
 - Run `npm install` or `npm ci` in a worktree whose `node_modules` is a link to another checkout.
 
@@ -61,5 +61,5 @@ End with this report, never with "I'll wait":
 
 1. What was implemented and why, per the task.
 2. Files changed, one line each.
-3. Tests added or changed, and the gate results as you ran them.
+3. Tests added or changed, and the gate results as you ran them. **Not verifiable locally:** the runs you were not allowed to start, and what each would show.
 4. Assumptions and anything you were unsure about. Be honest: the checker will verify.
