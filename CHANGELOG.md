@@ -8,6 +8,10 @@ All notable changes to this project are documented here. The format follows [Kee
 
 - The shipped maker and checker agents (`claude/agents/`) start end-to-end tests, demo recordings (capture, listing, film, tour), live specs, `claude -p` runs and evals only when the brief says the owner said in the conversation that they are away from the computer, because these runs open Obsidian windows on the owner's screen. A run the brief names without that goes under "Not verifiable locally" in the report. Unit gates are unchanged.
 
+### Fixed
+
+- The e2e docs named only Electron 45.5.0 as the version under which Obsidian's main process throws at start. 44.11.6 fails the same way (found in Dashy's e2e after a Dependabot bump); 44.11.1 works. The e2e docs and the `/opdk:e2e` skill now list both broken versions and the checked ones, and the docs tell plugins to pin Electron exactly and keep Dependabot below the checked version.
+
 ## [0.7.0] - 2026-12-03
 
 ### Added
