@@ -11,7 +11,7 @@ Safety: `VAULT_PLUGIN` (the dev vault of `opdk build --vault`) is removed from O
 
 ## Set up a plugin
 
-1. devDependencies: `@playwright/test` (`^1.62.0`), `electron` (`>=39.0.0`) and the kit pinned to an exact tag. Electron downloads its binary on first use (about 100 MB): run `node node_modules/electron/install.js` once (it only downloads; do not start Electron to fetch it); in CI cache the download (`ELECTRON_CACHE`) and run that command before the tests. Without it the run fails once, before any test, from a global setup that `defineObsidianConfig` registers (a plain Playwright config repeats the failure in every test).
+1. devDependencies: `@playwright/test` (`^1.62.0`), `electron` (`>=39.0.0`, pinned exactly: under 45.5.0 and 44.11.6 Obsidian's main process throws at start with "reading 'origin'" and every session fails; 45.3.3, 44.11.1 and 44.10.2 work) and the kit pinned to an exact tag. Electron downloads its binary on first use (about 100 MB): run `node node_modules/electron/install.js` once (it only downloads; do not start Electron to fetch it); in CI cache the download (`ELECTRON_CACHE`) and run that command before the tests. Without it the run fails once, before any test, from a global setup that `defineObsidianConfig` registers (a plain Playwright config repeats the failure in every test).
 2. A seed vault (any path, set in `seedVault`), for example `e2e/vault/` with `.obsidian/core-plugins.json` containing `["file-explorer", "command-palette"]` (the palette helpers need it) and a note.
 3. `e2e/fixtures.ts`:
 
