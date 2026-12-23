@@ -40,7 +40,7 @@ export function parseOwner(text: string): Owner | null {
  * whichever finished last. A marker from an earlier run is a retake and is replaced; so is one from the same test (a retry).
  */
 export function assertNotOwnedByAnotherTest(existing: Owner | null, current: Owner, what: string): void {
-    if (existing !== null && existing.runId === current.runId && existing.testId !== current.testId) {
+    if (existing?.runId === current.runId && existing.testId !== current.testId) {
         throw new Error(
             `${what} was already written in this run by another test ("${existing.title}"). ` +
                 `Two tests with the same name would replace each other's pictures; pass a different name in one of them.`,

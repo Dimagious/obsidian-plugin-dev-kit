@@ -21,6 +21,12 @@ export default defineConfig(
         },
     },
     {
+        // These tests check the kit's own shim of Obsidian's `instanceOf`, which Obsidian 1.16 marks as deprecated.
+        // Plugins still call it, so the shim and its tests stay; only the deprecation report is off, and only here.
+        files: ["src/vitest/dom/install.test.ts"],
+        rules: { "@typescript-eslint/no-deprecated": "off" },
+    },
+    {
         // Plain JS (the bin launcher and this file) is linted without type information.
         files: ["**/*.js", "**/*.mjs"],
         extends: [tseslint.configs.disableTypeChecked],
