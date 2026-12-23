@@ -82,7 +82,7 @@
     "esbuild": "0.28.2",
     "eslint-plugin-obsidianmd": "0.6.0",
     "postcss": "8.5.35",
-    "typescript-eslint": "8.74.0"
+    "typescript-eslint": "8.76.0"
   },
   "peerDependencies": {
     "eslint": "^9.19.0 || ^10.0.0",
